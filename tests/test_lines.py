@@ -88,10 +88,12 @@ class StationFare(unittest.TestCase):
         self.check({("西大宮", "上尾"): 260})
 
     def test_fare_is_same_in_both_directions(self):
-        names = {name for line in LINES for name in line.stations}
-        for a in names:
-            for b in names - {a}:
-                self.assertEqual(station_fare(a, b).yen, station_fare(b, a).yen)
+        """川越線はどの路線ともつながる。高崎線と八高線の組は経路がないので除く。"""
+        for line in LINES:
+            names = set(KAWAGOE.stations) | set(line.stations)
+            for a in names:
+                for b in names - {a}:
+                    self.assertEqual(station_fare(a, b).yen, station_fare(b, a).yen)
 
     def test_steps_show_sections_and_total(self):
         self.assertEqual(

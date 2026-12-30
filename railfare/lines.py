@@ -11,6 +11,7 @@ from decimal import Decimal
 class Line:
     name: str
     stations: dict[str, Decimal]  # 駅名 → 起点からの営業キロ
+    is_local: bool = False  # 地方交通線(別表第1号)なら True
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ def find_route(origin: str, destination: str) -> tuple[Section, ...]:
                             Section(first, origin, junction),
                             Section(second, junction, destination),
                         )
-    raise ValueError(f"経路が見つかりません: {origin} → {destination}")
+    raise ValueError(f"乗り換え1回までの経路が見つかりません: {origin} → {destination}")
 
 
 # 川越線。規則の別表第1号(地方交通線)に載っていないので幹線。
@@ -93,4 +94,27 @@ TAKASAKI = Line(
     },
 )
 
-LINES = (KAWAGOE, TAKASAKI)
+# 八高線。別表第1号に載っている地方交通線。営業キロは八王子から。
+# 金子より八王子側と、丹荘より倉賀野側の駅は資料が未入手。
+HACHIKO = Line(
+    "八高線",
+    {
+        "金子": Decimal("20.5"),
+        "東飯能": Decimal("25.6"),
+        "高麗川": Decimal("31.1"),
+        "毛呂": Decimal("36.9"),
+        "越生": Decimal("39.6"),
+        "明覚": Decimal("44.8"),
+        "小川町": Decimal("52.8"),
+        "竹沢": Decimal("56.3"),
+        "折原": Decimal("60.3"),
+        "寄居": Decimal("63.9"),
+        "用土": Decimal("68.4"),
+        "松久": Decimal("71.1"),
+        "児玉": Decimal("75.9"),
+        "丹荘": Decimal("80.0"),
+    },
+    is_local=True,
+)
+
+LINES = (KAWAGOE, TAKASAKI, HACHIKO)

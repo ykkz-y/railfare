@@ -1,14 +1,16 @@
-"""営業キロから、東日本旅客鉄道会社線・幹線の大人普通旅客運賃を計算する。
+"""東日本旅客鉄道会社線の大人普通旅客運賃を計算する。
 
 金額の誤差を避けるため、途中の計算はすべて銭単位の整数で行う。
 """
 
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import lines, tables
 
 SEN_PER_YEN = 100
+
+Distance = int | str | Decimal
 
 
 @dataclass(frozen=True)
@@ -25,42 +27,60 @@ class Fare:
     steps: tuple[Step, ...]
 
 
-def adult_fare(distance: int | str | Decimal) -> Fare:
-    """営業キロから大人普通旅客運賃(消費税込み)を求める。
+# ---- 運賃 ----
+# 小数の営業キロは "12.3" のような文字列か Decimal で渡す。
+# float は誤差で1キロメートル切り上がるおそれがあるので受け付けない。
 
-    小数の営業キロは "12.3" のような文字列か Decimal で渡す。
-    float は誤差で1キロメートル切り上がるおそれがあるので受け付けない。
-    """
+
+def adult_fare(distance: Distance) -> Fare:
+    """幹線だけに乗る場合の大人普通旅客運賃(消費税込み)を、営業キロから求める。"""
     km = round_up_km(distance)
     steps = [Step("第8条", f"営業キロ {distance} km → {km} km")]
+    if km <= 10:
+        return short_fare(km, tables.SHORT_FARES, "第84条の3第1号", steps)
+    return trunk_rate_fare(km, steps)
 
-    for upper, yen in tables.SHORT_FARES:
-        if km <= upper:
-            steps.append(Step("第84条の3第1号", f"{upper} km までの運賃 {yen} 円"))
-            return Fare(yen, tuple(steps))
 
-    for lower, upper, yen in tables.SPECIFIC_FARES:
-        if lower <= km <= upper:
-            steps.append(
-                Step("第77条の3第3項・別表第2号イの2", f"{lower}〜{upper} km の特定額 {yen} 円")
-            )
-            return Fare(yen, tuple(steps))
+def local_fare(distance: Distance) -> Fare:
+    """地方交通線だけに乗る場合の大人普通旅客運賃(消費税込み)を、営業キロから求める。"""
+    km = round_up_km(distance)
+    steps = [Step("第8条", f"営業キロ {distance} km → {km} km")]
+    if km <= 10:
+        return short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps)
 
-    calc_km = calculation_km(km)
-    steps.append(Step("第77条の3第2項(第77条第2項)", f"計算に使う営業キロ {calc_km} km"))
+    specific = find_band(km, tables.LOCAL_SPECIFIC_FARES)
+    if specific:
+        return specific_fare(specific, "第77条の8第2項・別表第2号イの6", steps)
 
-    raw_sen = distance_charge_sen(calc_km)
-    base = round_base_fare(raw_sen, km)
+    band = find_band(km, tables.LOCAL_DISTANCE_BANDS)
+    if band is None:
+        raise ValueError(f"別表第2号イの4にない営業キロです: {km} km")
+    calc_km = band[2]
     steps.append(
-        Step(
-            "第77条の3第1項第1号",
-            f"賃率による額 {raw_sen // SEN_PER_YEN}.{raw_sen % SEN_PER_YEN:02d} 円 → {base} 円",
-        )
+        Step("第77条の8第1項(第77条の6第2項・別表第2号イの4)", f"計算に使う営業キロ {calc_km} km")
     )
+    return rate_fare(km, calc_km, tables.LOCAL_RATES_SEN, "第77条の8第1項・", steps)
 
-    tax = round_up(base * 10, 1000) // 100  # 100分の10を乗じ、10円未満を切り上げ
-    steps.append(Step("第77条の3第1項第2号", f"100分の10の額(10円単位に切り上げ) {tax} 円"))
-    return Fare(base + tax, tuple(steps))
+
+def mixed_fare(trunk: Distance, local: Distance) -> Fare:
+    """幹線と地方交通線を連続して乗る場合の大人普通旅客運賃を、それぞれの営業キロから求める。"""
+    trunk, local = to_km(trunk), to_km(local)
+    total = trunk + local
+    km = round_up_km(total)
+    if km <= 10:
+        steps = [Step("第8条", f"営業キロ {total} km → {km} km")]
+        return short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps)
+
+    converted = converted_km(local)
+    calculated = trunk + converted
+    km = round_up_km(calculated)
+    steps = [
+        Step("第14条の2第2項第2号", f"地方交通線 {local} km の賃率換算キロ {converted} km"),
+        Step("第14条の2第1項", f"運賃計算キロ {trunk} + {converted} = {calculated} km"),
+        Step("第8条", f"運賃計算キロ {calculated} km → {km} km"),
+        Step("第81条の3", "運賃計算キロに幹線の計算(第77条の3)を準用"),
+    ]
+    return trunk_rate_fare(km, steps)
 
 
 def station_fare(origin: str, destination: str) -> Fare:
@@ -70,16 +90,68 @@ def station_fare(origin: str, destination: str) -> Fare:
         Step("第14条第2項", f"{s.line.name} {s.origin} → {s.destination} 営業キロ {s.distance} km")
         for s in route
     ]
-    total = sum(section.distance for section in route)
+    trunk = sum((s.distance for s in route if not s.line.is_local), Decimal(0))
+    local = sum((s.distance for s in route if s.line.is_local), Decimal(0))
     if len(route) > 1:
         via = "・".join(section.destination for section in route[:-1])
-        steps.append(Step("第67条・第68条第1項第1号", f"{via}経由で通算した営業キロ {total} km"))
-    fare = adult_fare(total)
+        steps.append(
+            Step("第67条・第68条第1項第1号", f"{via}経由で通算した営業キロ {trunk + local} km")
+        )
+    if not local:
+        fare = adult_fare(trunk)
+    elif not trunk:
+        fare = local_fare(local)
+    else:
+        fare = mixed_fare(trunk, local)
     return Fare(fare.yen, (*steps, *fare.steps))
 
 
-def round_up_km(distance: int | str | Decimal) -> int:
-    """第8条: 1キロメートル未満の端数を1キロメートルに切り上げる。"""
+# ---- 運賃の部品 ----
+
+
+def short_fare(km: int, table, article: str, steps: list[Step]) -> Fare:
+    """第84条の3: 10 km までの運賃。"""
+    upper, yen = next(row for row in table if km <= row[0])
+    return Fare(yen, (*steps, Step(article, f"{upper} km までの運賃 {yen} 円")))
+
+
+def specific_fare(row: tuple[int, int, int], article: str, steps: list[Step]) -> Fare:
+    lower, upper, yen = row
+    return Fare(yen, (*steps, Step(article, f"{lower}〜{upper} km の特定額 {yen} 円")))
+
+
+def trunk_rate_fare(km: int, steps: list[Step]) -> Fare:
+    """第77条の3: 11 km 以上の幹線の運賃。"""
+    specific = find_band(km, tables.SPECIFIC_FARES)
+    if specific:
+        return specific_fare(specific, "第77条の3第3項・別表第2号イの2", steps)
+    calc_km = calculation_km(km)
+    step = Step("第77条の3第2項(第77条第2項)", f"計算に使う営業キロ {calc_km} km")
+    return rate_fare(km, calc_km, tables.RATES_SEN, "", [*steps, step])
+
+
+def rate_fare(km: int, calc_km: int, rates, prefix: str, steps: list[Step]) -> Fare:
+    """第77条の3第1項: 賃率による額を端数処理し、消費税分を加える。"""
+    raw_sen = distance_charge_sen(calc_km, rates)
+    base = round_base_fare(raw_sen, km)
+    tax = round_up(base * 10, 1000) // 100  # 100分の10を乗じ、10円未満を切り上げ
+    raw = f"{raw_sen // SEN_PER_YEN}.{raw_sen % SEN_PER_YEN:02d}"
+    return Fare(
+        base + tax,
+        (
+            *steps,
+            Step(f"{prefix}第77条の3第1項第1号", f"賃率による額 {raw} 円 → {base} 円"),
+            Step(
+                f"{prefix}第77条の3第1項第2号", f"100分の10の額(10円単位に切り上げ) {tax} 円"
+            ),
+        ),
+    )
+
+
+# ---- キロ数 ----
+
+
+def to_km(distance: Distance) -> Decimal:
     if isinstance(distance, bool) or not isinstance(distance, (int, str, Decimal)):
         raise TypeError("営業キロは int、str、Decimal のいずれかで渡してください")
     try:
@@ -88,7 +160,25 @@ def round_up_km(distance: int | str | Decimal) -> int:
         raise ValueError(f"営業キロとして読めません: {distance!r}") from None
     if not value.is_finite() or value <= 0:
         raise ValueError(f"営業キロは正の数にしてください: {distance!r}")
-    return int(value.to_integral_value(rounding=ROUND_CEILING))
+    return value
+
+
+def round_up_km(distance: Distance) -> int:
+    """第8条: 1キロメートル未満の端数を1キロメートルに切り上げる。"""
+    return int(to_km(distance).to_integral_value(rounding=ROUND_CEILING))
+
+
+def converted_km(local: Decimal) -> Decimal:
+    """第14条の2第2項第2号: 地方交通線の営業キロを賃率換算キロに直す。
+
+    賃率の比も結果も、小数第1位未満を四捨五入する。
+    """
+    ratio = Decimal(tables.LOCAL_RATES_SEN[0][1]) / tables.RATES_SEN[0][1]
+    return round_tenth(local * round_tenth(ratio))
+
+
+def round_tenth(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
 
 def calculation_km(km: int) -> int:
@@ -103,11 +193,18 @@ def calculation_km(km: int) -> int:
     raise AssertionError("DISTANCE_BANDS の最後は上限なしにする")
 
 
-def distance_charge_sen(calc_km: int) -> int:
+def find_band(km: int, table) -> tuple[int, int, int] | None:
+    return next((row for row in table if row[0] <= km <= row[1]), None)
+
+
+# ---- 金額 ----
+
+
+def distance_charge_sen(calc_km: int, rates) -> int:
     """第77条の3第1項第1号: 地帯ごとに賃率を乗じて合計する(端数処理の前、銭単位)。"""
     total = 0
     lower = 0
-    for upper, rate in tables.RATES_SEN:
+    for upper, rate in rates:
         end = calc_km if upper is None else min(calc_km, upper)
         total += max(0, end - lower) * rate
         lower = end
