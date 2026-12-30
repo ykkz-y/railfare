@@ -6,7 +6,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
-from . import tables
+from . import lines, tables
 
 SEN_PER_YEN = 100
 
@@ -61,6 +61,15 @@ def adult_fare(distance: int | str | Decimal) -> Fare:
     tax = round_up(base * 10, 1000) // 100  # 100分の10を乗じ、10円未満を切り上げ
     steps.append(Step("第77条の3第1項第2号", f"100分の10の額(10円単位に切り上げ) {tax} 円"))
     return Fare(base + tax, tuple(steps))
+
+
+def station_fare(origin: str, destination: str) -> Fare:
+    """駅名から大人普通旅客運賃を求める。今は川越線の駅だけを扱う。"""
+    line = lines.KAWAGOE
+    distance = line.distance(origin, destination)
+    fare = adult_fare(distance)
+    step = Step("第14条第2項", f"{line.name} {origin} → {destination} 営業キロ {distance} km")
+    return Fare(fare.yen, (step, *fare.steps))
 
 
 def round_up_km(distance: int | str | Decimal) -> int:

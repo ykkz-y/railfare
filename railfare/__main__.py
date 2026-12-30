@@ -1,16 +1,20 @@
-"""使い方: python3 -m railfare 12.3"""
+"""使い方:
+  python3 -m railfare 大宮 川越   駅名から計算する(川越線のみ)
+  python3 -m railfare 16.1        営業キロから計算する
+"""
 
 import sys
 
-from .fare import adult_fare
+from .fare import adult_fare, station_fare
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(__doc__, file=sys.stderr)
+    args = sys.argv[1:]
+    if len(args) not in (1, 2):
+        print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        fare = adult_fare(sys.argv[1])
+        fare = adult_fare(args[0]) if len(args) == 1 else station_fare(*args)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
