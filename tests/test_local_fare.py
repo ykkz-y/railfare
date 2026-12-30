@@ -1,6 +1,6 @@
 """地方交通線(八高線)の運賃。期待値は条文から手計算したもの。
 
-明覚〜小川町、高麗川〜明覚、大宮〜明覚は、乗換案内のきっぷ運賃とも一致した(2026年12月30日)。
+明覚〜小川町、高麗川〜明覚、大宮〜明覚、児玉〜本庄、高麗川〜高崎は、乗換案内のきっぷ運賃とも一致した(2026年12月30日)。
 """
 
 import unittest
@@ -9,7 +9,7 @@ from itertools import pairwise
 
 from railfare import station_fare, tables
 from railfare.fare import converted_km, local_fare, mixed_fare
-from railfare.lines import HACHIKO, find_routes
+from railfare.lines import HACHIKO
 
 
 class Tables(unittest.TestCase):
@@ -30,7 +30,7 @@ class Tables(unittest.TestCase):
 
     def test_station_gaps_match_source(self):
         gaps = [str(b - a) for a, b in pairwise(HACHIKO.stations.values())]
-        self.assertEqual(gaps, "5.1 5.5 5.8 2.7 5.2 8.0 3.5 4.0 3.6 4.5 2.7 4.8 4.1".split())
+        self.assertEqual(gaps, "5.1 5.5 5.8 2.7 5.2 8.0 3.5 4.0 3.6 4.5 2.7 4.8 4.1 4.7 3.7 3.6".split())
 
 
 class LocalFare(unittest.TestCase):
@@ -97,10 +97,16 @@ class StationFare(unittest.TestCase):
             with self.subTest(pair=pair):
                 self.assertEqual(station_fare(*pair).yen, expected)
 
-    def test_takasaki_line_is_not_connected(self):
-        """倉賀野の資料が未入手なので、遠回りの大宮経由で答えずに断る。"""
-        with self.assertRaises(ValueError):
-            find_routes("児玉", "本庄")
+    def test_with_takasaki_line(self):
+        cases = {
+            ("児玉", "本庄"): 620,    # 17.7 + 14.6 = 32.3 → 33 km
+            ("高崎", "群馬藤岡"): 260,  # 4.4 + 8.0 = 12.4 → 13 km
+            ("高崎", "高麗川"): 1410,  # 4.4 + 67.0 = 71.4 → 72 km
+        }
+        for pair, expected in cases.items():
+            with self.subTest(pair=pair):
+                fare = station_fare(*pair)
+                self.assertEqual((fare.yen, fare.via), (expected, "倉賀野経由"))
 
     def test_steps_cite_articles(self):
         articles = [step.article for step in station_fare("大宮", "明覚").steps]

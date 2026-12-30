@@ -25,7 +25,7 @@ class SourceData(unittest.TestCase):
         self.check_gaps(KAWAGOE, "3.7 2.6 1.4 4.7 3.7 2.6 2.2 2.9 3.2 3.6")
 
     def test_takasaki(self):
-        self.check_gaps(TAKASAKI, "4.0 4.2 1.7 1.9 4.6 3.6 4.3 3.0 2.3 4.8 6.6 4.8 4.3 5.6 4.0")
+        self.check_gaps(TAKASAKI, "4.0 4.2 1.7 1.9 4.6 3.6 4.3 3.0 2.3 4.8 6.6 4.8 4.3 5.6 4.0 4.5 6.1 4.4")
 
     def test_omiya_loop(self):
         self.check_gaps(KEIHIN_TOHOKU, "1.7 1.8 1.6 1.1 1.6")
@@ -39,32 +39,42 @@ class FindRoutes(unittest.TestCase):
         (route,) = find_routes(origin, destination)
         return [(s.line.name, s.origin, s.destination, str(s.distance)) for s in route]
 
-    def test_same_line(self):
-        self.assertEqual(self.route("高麗川", "川越"), [("川越線", "高麗川", "川越", "14.5")])
-        self.assertEqual(self.route("大宮", "熊谷"), [("高崎線", "大宮", "熊谷", "34.4")])
+    def test_branch_line_has_one_route(self):
+        self.assertEqual(self.route("高崎", "倉賀野"), [("高崎線", "高崎", "倉賀野", "4.4")])
 
-    def test_change_at_omiya(self):
-        self.assertEqual(
-            self.route("川越", "熊谷"),
-            [("川越線", "川越", "大宮", "16.1"), ("高崎線", "大宮", "熊谷", "34.4")],
-        )
-        self.assertEqual(
-            self.route("熊谷", "川越"),
-            [("高崎線", "熊谷", "大宮", "34.4"), ("川越線", "大宮", "川越", "16.1")],
-        )
+    def test_sections(self):
+        """短い順に並べたときの、いちばん短い経路の区間。"""
+        for pair, expected in {
+            ("高麗川", "川越"): [("川越線", "高麗川", "川越", "14.5")],
+            ("大宮", "熊谷"): [("高崎線", "大宮", "熊谷", "34.4")],
+            ("川越", "熊谷"): [("川越線", "川越", "大宮", "16.1"), ("高崎線", "大宮", "熊谷", "34.4")],
+            ("熊谷", "川越"): [("高崎線", "熊谷", "大宮", "34.4"), ("川越線", "大宮", "川越", "16.1")],
+        }.items():
+            with self.subTest(pair=pair):
+                route = min(find_routes(*pair), key=lambda r: sum(s.distance for s in r))
+                self.assertEqual(
+                    [(s.line.name, s.origin, s.destination, str(s.distance)) for s in route],
+                    expected,
+                )
 
     def test_rejects_unknown_or_same_station(self):
         for pair in (("大宮", "東京"), ("東京", "大宮"), ("大宮", "大宮")):
             with self.subTest(pair=pair), self.assertRaises(ValueError):
                 find_routes(*pair)
 
-    def test_two_routes_around_the_loop(self):
-        routes = find_routes("川越", "南浦和")
+    def test_routes_around_two_loops(self):
+        """大宮の輪で2通り、高麗川と倉賀野を通る大きな輪でも2通りあり、合わせて4通り。"""
+        routes = {
+            tuple(s.line.name for s in route): str(sum(s.distance for s in route))
+            for route in find_routes("川越", "南浦和")
+        }
         self.assertEqual(
-            {tuple(s.line.name for s in route): str(sum(s.distance for s in route)) for route in routes},
+            routes,
             {
                 ("川越線", "京浜東北線"): "23.9",
                 ("川越線", "埼京線", "武蔵野線"): "25.4",
+                ("川越線", "八高線", "高崎線", "京浜東北線"): "153.5",
+                ("川越線", "八高線", "高崎線", "埼京線", "武蔵野線"): "155.0",
             },
         )
 
@@ -79,7 +89,7 @@ class StationFare(unittest.TestCase):
     """期待値は条文から手計算したもの。
 
     次の区間は、乗換案内のきっぷ運賃とも一致した(2026年12月30日)。
-    大宮〜日進・川越・高麗川・熊谷、西大宮〜上尾、川越〜熊谷
+    大宮〜日進・川越・高麗川・熊谷、西大宮〜上尾、川越〜熊谷・南浦和
     """
 
     def check(self, cases):
@@ -108,7 +118,6 @@ class StationFare(unittest.TestCase):
     def test_across_lines(self):
         self.check({
             ("川越", "熊谷"): 1040,      # 16.1 + 34.4 = 50.5 → 51 km
-            ("高麗川", "神保原"): 1790,  # 30.6 + 59.7 = 90.3 → 91 km
         })
 
     def test_distance_is_rounded_after_adding(self):
@@ -119,25 +128,29 @@ class StationFare(unittest.TestCase):
         names = {name for line in LINES for name in line.stations}
         for a in names:
             for b in names - {a}:
-                try:
-                    fare = station_fare(a, b).yen
-                except ValueError:  # 高崎線と八高線の組
-                    with self.assertRaises(ValueError):
-                        station_fare(b, a)
-                else:
-                    self.assertEqual(fare, station_fare(b, a).yen)
+                self.assertEqual(station_fare(a, b).yen, station_fare(b, a).yen)
 
     def test_cheapest_route_comes_first(self):
         """第67条の経路ごとの運賃を比べる。"""
         cases = {
             # 23.9 → 24 km / 25.4 → 26 km (28 km: 474.88 → 480、税 48 → 50)
-            ("川越", "南浦和"): [("大宮経由", 440), ("大宮・武蔵浦和経由", 530)],
+            # ほかの2つは 14.5 + 67.0 + 70.3 + 7.8 = 159.6 → 160 km、+ 1.5 で 161.1 → 162 km
+            # (150 km: 2544.00 → 2500、税 250 / 170 km: 2883.20 → 2900、税 290)
+            ("川越", "南浦和"): [
+                ("大宮経由", 440),
+                ("大宮・武蔵浦和経由", 530),
+                ("高麗川・倉賀野・大宮経由", 2750),
+                ("高麗川・倉賀野・大宮・武蔵浦和経由", 3190),
+            ],
             # 7.4 → 8 km / 7.8 + 1.9 = 9.7 → 10 km。同額なら短い方が先
             ("大宮", "武蔵浦和"): [("埼京線のみ", 210), ("南浦和経由", 210)],
             # 1.2 + 1.9 + 1.7 = 4.8 → 5 km / 6.2 + 6.1 = 12.3 → 13 km
             ("中浦和", "浦和"): [("武蔵浦和・南浦和経由", 200), ("大宮経由", 260)],
             # 4.5 + 1.9 = 6.4 → 7 km / 2.9 + 7.8 = 10.7 → 11 km
             ("与野本町", "南浦和"): [("武蔵浦和経由", 210), ("大宮経由", 260)],
+            # 67.0 + 10.6 = 77.6 → 78 km (75 km: 1272.00 → 1280、税 128 → 130)
+            # 30.6 + 59.7 = 90.3 → 91 km
+            ("高麗川", "神保原"): [("倉賀野経由", 1410), ("大宮経由", 1790)],
         }
         for pair, expected in cases.items():
             with self.subTest(pair=pair):

@@ -48,9 +48,8 @@ def find_routes(origin: str, destination: str) -> list[tuple[Section, ...]]:
                 walk(following, (*visited, following), extend(sections, line, station, following))
 
     walk(origin, (origin,), ())
-    routes = [route for route in routes if not is_missing_shortcut(route)]
     if not routes:
-        raise ValueError(f"駅の資料がそろっていないため計算できません: {origin} → {destination}")
+        raise ValueError(f"経路が見つかりません: {origin} → {destination}")
     return routes
 
 
@@ -81,15 +80,6 @@ def extend(
     return (*sections, Section(line, station, following))
 
 
-def is_missing_shortcut(route: tuple[Section, ...]) -> bool:
-    """高崎線と八高線の両方を通る経路か。
-
-    実際には倉賀野でつながるが、駅の資料が未入手。遠回りの大宮経由だけで答えないように除く。
-    """
-    used = [section.line for section in route]
-    return TAKASAKI in used and HACHIKO in used
-
-
 # 川越線。規則の別表第1号(地方交通線)に載っていないので幹線。
 KAWAGOE = Line(
     "川越線",
@@ -108,7 +98,7 @@ KAWAGOE = Line(
     },
 )
 
-# 高崎線。別表第1号に載っていないので幹線。神保原より先(新町・倉賀野・高崎)は資料が未入手。
+# 高崎線。別表第1号に載っていないので幹線。神保原より先は出典が違う(README を参照)。
 TAKASAKI = Line(
     "高崎線",
     {
@@ -128,11 +118,15 @@ TAKASAKI = Line(
         "岡部": Decimal("50.1"),
         "本庄": Decimal("55.7"),
         "神保原": Decimal("59.7"),
+        "新町": Decimal("64.2"),
+        "倉賀野": Decimal("70.3"),
+        "高崎": Decimal("74.7"),
     },
 )
 
 # 八高線。別表第1号に載っている地方交通線。営業キロは八王子から。
-# 金子より八王子側と、丹荘より倉賀野側の駅は資料が未入手。
+# 丹荘より先は出典が違う(README を参照)。
+# 金子より八王子側は、拝島経由などの近道が抜けてしまうため入れていない。
 HACHIKO = Line(
     "八高線",
     {
@@ -150,6 +144,9 @@ HACHIKO = Line(
         "松久": Decimal("71.1"),
         "児玉": Decimal("75.9"),
         "丹荘": Decimal("80.0"),
+        "群馬藤岡": Decimal("84.7"),
+        "北藤岡": Decimal("88.4"),
+        "倉賀野": Decimal("92.0"),
     },
     is_local=True,
 )
