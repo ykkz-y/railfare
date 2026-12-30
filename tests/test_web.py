@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from railfare import station_fare
+from railfare import metro, station_fare
 from railfare.lines import LINES
 from railfare.web import Handler
 
@@ -33,16 +33,31 @@ class Web(unittest.TestCase):
         self.assertIn("非公式・学習目的", self.get("/"))
 
     def test_stations(self):
-        stations = {s["name"]: s["kana"] for s in json.loads(self.get("/api/stations"))}
-        self.assertEqual(set(stations), {name for line in LINES for name in line.stations})
+        data = json.loads(self.get("/api/stations"))
+        stations = {s["name"]: s["kana"] for s in data}
+        self.assertEqual(len(data), len(stations))
+        self.assertEqual(
+            set(stations), {name for line in LINES for name in line.stations} | metro.STATIONS
+        )
+        companies = {s["name"]: s["companies"] for s in data}
+        self.assertEqual(companies["新宿"], ["JR", "東京メトロ"])
+        self.assertEqual(companies["銀座"], ["東京メトロ"])
         self.assertEqual(stations["宇都宮"], "うつのみや")
         self.assertTrue(all(stations.values()))
 
     def test_fares(self):
-        fare = json.loads(self.get("/api/fares", **{"from": "上野", "to": "宇都宮"}))[0]
+        fare = json.loads(self.get("/api/fares", **{"from": "上野", "to": "宇都宮"}))["fares"][0]
         self.assertEqual((fare["adult"], fare["child"], fare["student"]), (2090, 1040, 1670))
         self.assertEqual(fare["sections"][0]["origin"], "上野")
         self.assertEqual(len(fare["steps"]), len(station_fare("上野", "宇都宮").steps))
+
+    def test_two_companies(self):
+        data = json.loads(self.get("/api/fares", **{"from": "入谷", "to": "上野"}))
+        self.assertIn("別の駅", data["note"])
+        self.assertEqual(
+            [(f["company"], f["adult"], f["child"]) for f in data["fares"]][:2],
+            [("東京メトロ", 180, 90), ("JR東日本", 1410, 700)],
+        )
 
     def test_unknown_station(self):
         with self.assertRaises(HTTPError) as caught:

@@ -9,20 +9,30 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .fare import Fare, station_fares
-from .lines import LINES
+from . import lines, metro
+from .companies import company_fares, place_note
+from .fare import Fare
 
 PAGE = Path(__file__).with_name("page.html")
 DEFAULT_PORT = 8460
 
 
-def stations() -> list[dict[str, str]]:
-    kana = {name: reading for line in LINES for name, reading in line.kana.items()}
-    return [{"name": name, "kana": kana[name]} for name in sorted(kana, key=kana.get)]
+def stations() -> list[dict]:
+    found: dict[str, dict] = {}
+    for company, company_lines in (("JR", lines.LINES), ("東京メトロ", metro.LINES)):
+        for line in company_lines:
+            for name, kana in line.kana.items():
+                station = found.setdefault(name, {"name": name, "kana": kana, "companies": []})
+                if company not in station["companies"]:
+                    station["companies"].append(company)
+    return sorted(found.values(), key=lambda station: station["kana"])
 
 
 def as_dict(fare: Fare) -> dict:
     return {
+        "company": fare.company,
+        "rulebook": fare.rulebook,
+        "child_rule": fare.child_rule,
         "adult": fare.yen,
         "child": fare.child_yen,
         "student": fare.student_yen,
@@ -51,11 +61,14 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/fares":
             query = parse_qs(url.query)
             try:
-                fares = station_fares(query.get("from", [""])[0], query.get("to", [""])[0])
+                pair = query.get("from", [""])[0], query.get("to", [""])[0]
+                fares = company_fares(*pair)
             except ValueError as error:
                 self.reply_json(400, {"error": str(error)})
             else:
-                self.reply_json(200, [as_dict(fare) for fare in fares])
+                self.reply_json(
+                    200, {"note": place_note(*pair), "fares": [as_dict(fare) for fare in fares]}
+                )
         else:
             self.reply_json(404, {"error": "ページがありません"})
 

@@ -5,6 +5,7 @@
 
 from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import ClassVar
 
 from . import routes, tables
 
@@ -28,6 +29,10 @@ class Fare:
     via: str = ""  # 「大宮経由」など。駅名から計算したときだけ入る
     operating_km: Decimal = Decimal(0)  # 運賃計算に使った営業キロ(換算する前)
     route: routes.Route = ()  # 乗る区間。駅名から計算したときだけ入る
+
+    company: ClassVar[str] = "JR東日本"
+    rulebook: ClassVar[str] = "旅客営業規則"
+    child_rule: ClassVar[str] = "第74条第1項: 大人の半額、10円未満切り捨て"
 
     @property
     def child_yen(self) -> int:

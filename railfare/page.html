@@ -56,6 +56,8 @@ section + section { margin-top: 2.5rem; }
 .fares div { display: flex; align-items: baseline; gap: .75rem; }
 .fares dd { margin: 0; font-weight: 700; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .fares .adult dd { font-size: 3rem; line-height: 1.2; }
+.company { margin: 0 0 .5rem; font-weight: 700; }
+.caution { margin: 0 0 1rem; padding: .6rem 1rem; border-left: .4rem solid var(--mark); font-weight: 700; }
 .note { color: var(--soft); font-size: .9rem; margin: .5rem 0 0; }
 
 /* 経路 */
@@ -110,6 +112,8 @@ footer { margin-top: 1rem; font-size: .9rem; }
   <div id="message" role="status">駅の一覧を読み込んでいます。</div>
   <div id="result" hidden>
     <section>
+      <p class="caution" id="place-note" hidden></p>
+      <p class="company" id="company"></p>
       <dl class="fares" id="fares"></dl>
       <p class="note" id="student-note"></p>
     </section>
@@ -117,10 +121,10 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <h2>経路</h2>
       <fieldset class="choices" id="choices"></fieldset>
       <ol class="path" id="path"></ol>
-      <p class="note">すべて東京近郊区間の中なので、どの経路のきっぷでも、ほかの経路に乗れます(第157条第2項)。</p>
+      <p class="note" id="route-note"></p>
     </section>
     <section>
-      <h2>計算の根拠(旅客営業規則)</h2>
+      <h2 id="rulebook"></h2>
       <dl class="steps" id="steps"></dl>
     </section>
   </div>
@@ -176,7 +180,7 @@ function setUp(input) {
       const li = el("li", s.name);
       li.id = `${input.id}-${i}`;
       li.setAttribute("role", "option");
-      li.append(el("span", s.kana));
+      li.append(el("span", `${s.kana} ${s.companies.join("・")}`));
       li.addEventListener("pointerdown", (e) => { e.preventDefault(); });
       li.addEventListener("click", () => choose(s));
       return li;
@@ -224,13 +228,15 @@ async function update(done = false) {
   }
 }
 
-function show(fares) {
+function show({ note, fares }) {
   say("");
+  $("place-note").textContent = note;
+  $("place-note").hidden = !note;
   $("choices").replaceChildren(el("legend", fares.length > 1 ? "安い順です。選ぶと、その経路の計算を表示します。" : ""), ...fares.map((fare, i) => {
     const label = el("label"), radio = el("input");
     Object.assign(radio, { type: "radio", name: "route", checked: i === 0 });
     radio.addEventListener("change", () => detail(fare));
-    label.append(radio, el("span", fare.via), el("span", yen(fare.adult)));
+    label.append(radio, el("span", `${fare.company} ${fare.via}`), el("span", yen(fare.adult)));
     return label;
   }));
   detail(fares[0]);
@@ -245,11 +251,22 @@ function detail(fare) {
   };
   $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
   if (fare.student) $("fares").append(price("学割", fare.student));
-  $("student-note").textContent = fare.student
-    ? "小児は6才以上12才未満で、大人の半額です(第74条)。学割は大人の2割引で、学校の割引証が要ります(第28条・第92条)。"
-    : "小児は6才以上12才未満で、大人の半額です(第74条)。学割は、100 km を超える区間だけで使えます(第28条)。";
+  const jr = fare.company === "JR東日本";
+  $("company").textContent = `${fare.company}のきっぷ`;
+  $("rulebook").textContent = `計算の根拠(${fare.rulebook})`;
+  $("student-note").textContent = `小児は6才以上12才未満です(${fare.child_rule})。` + (
+    !jr ? "東京メトロの片道きっぷに、学割はありません。"
+    : fare.student ? "学割は大人の2割引で、学校の割引証が要ります(第28条・第92条)。"
+    : "学割は、100 km を超える区間だけで使えます(第28条)。");
+  $("route-note").textContent = jr
+    ? "すべて東京近郊区間の中なので、JR東日本のどの経路のきっぷでも、JR東日本のほかの経路に乗れます(第157条第2項)。"
+    : "運賃の計算に使う、最も短い経路です。どの経路で行っても運賃は変わりません(第45条)。改札を出る乗り換えには、時間などの制限があります。";
   const stops = [el("li", fare.sections[0].origin, "at")];
-  for (const s of fare.sections) stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", s.destination, "at"));
+  fare.sections.forEach((s, i) => {
+    const next = fare.sections[i + 1];
+    const walk = next && next.origin !== s.destination;
+    stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", walk ? `${s.destination}(歩いて${next.origin}へ)` : s.destination, "at"));
+  });
   $("path").replaceChildren(...stops);
   $("steps").replaceChildren(...fare.steps.map((step) => {
     const div = el("div");
