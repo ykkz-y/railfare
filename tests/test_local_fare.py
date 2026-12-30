@@ -103,6 +103,21 @@ class StationFare(unittest.TestCase):
                 fare = station_fare(*pair)
                 self.assertEqual((fare.yen, fare.via), (expected, "倉賀野経由"))
 
+    def test_uses_published_converted_km(self):
+        """賃率換算キロは「別に定める」もの(第14条の2第2項)。駅ごとの値の差を使う。
+
+        乗る区間の営業キロを1.1倍すると 0.1 km ずれ、運賃が変わる区間がある。
+        """
+        cases = {
+            # 32.3 + 6.1 + (34.2 - 22.6) = 50.0 km。11.6 km が 11.7 km になると 51 km で 1040 円
+            ("南浦和", "金子"): 910,
+            # (75.2 - 10.9) + 25.7 = 90.0 km。64.4 km になると 91 km で 1790 円
+            ("用土", "荻窪"): 1600,
+        }
+        for pair, expected in cases.items():
+            with self.subTest(pair=pair):
+                self.assertEqual(station_fare(*pair).yen, expected)
+
     def test_steps_cite_articles(self):
         articles = [step.article for step in station_fare("大宮", "明覚").steps]
         self.assertEqual(

@@ -6,7 +6,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 
-from . import lines, tables
+from . import routes, tables
 
 SEN_PER_YEN = 100
 
@@ -63,8 +63,11 @@ def local_fare(distance: Distance) -> Fare:
     return rate_fare(km, calc_km, tables.LOCAL_RATES_SEN, "第77条の8第1項・", steps)
 
 
-def mixed_fare(trunk: Distance, local: Distance) -> Fare:
-    """幹線と地方交通線を連続して乗る場合の大人普通旅客運賃を、それぞれの営業キロから求める。"""
+def mixed_fare(trunk: Distance, local: Distance, converted: Decimal | None = None) -> Fare:
+    """幹線と地方交通線を連続して乗る場合の大人普通旅客運賃を、それぞれの営業キロから求める。
+
+    converted は、別に定められた賃率換算キロ。なければ local から計算する。
+    """
     trunk, local = to_km(trunk), to_km(local)
     total = trunk + local
     km = round_up_km(total)
@@ -72,7 +75,8 @@ def mixed_fare(trunk: Distance, local: Distance) -> Fare:
         steps = [Step("第8条", f"営業キロ {total} km → {km} km")]
         return short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps)
 
-    converted = converted_km(local)
+    if converted is None:
+        converted = converted_km(local)
     calculated = trunk + converted
     km = round_up_km(calculated)
     steps = [
@@ -85,23 +89,52 @@ def mixed_fare(trunk: Distance, local: Distance) -> Fare:
 
 
 def station_fare(origin: str, destination: str) -> Fare:
-    """駅名から大人普通旅客運賃を求める。経路が複数あれば、いちばん安いものを返す。"""
-    return station_fares(origin, destination)[0]
-
-
-def station_fares(origin: str, destination: str) -> list[Fare]:
-    """経路ごとの大人普通旅客運賃を、安い順(同額なら短い順)に求める。
+    """駅名から大人普通旅客運賃を求める。経路が複数あれば、いちばん安いものを返す。
 
     扱う駅はすべて東京近郊区間(第156条第2号イ)にあり、どの経路のきっぷでも
     ほかの経路に乗れる(第157条第2項)ので、安い経路のきっぷを買えばよい。
+    扱う駅は lines.LINES を参照。
     """
-    routes = sorted(
-        lines.find_routes(origin, destination), key=lambda route: sum(s.distance for s in route)
-    )
-    return sorted((route_fare(route) for route in routes), key=lambda fare: fare.yen)
+    origin, destination = station_name(origin), station_name(destination)
+    routes.check_stations(origin, destination)
+    return compare(routes.cheapest_candidates(origin, destination))[0]
 
 
-def route_fare(route: tuple[lines.Section, ...]) -> Fare:
+def station_fares(origin: str, destination: str, others: int = 2) -> list[Fare]:
+    """いちばん安い運賃と、ほかの経路の運賃を others 個まで、安い順(同額なら短い順)に求める。"""
+    origin, destination = station_name(origin), station_name(destination)
+    routes.check_stations(origin, destination)
+    best = routes.cheapest_candidates(origin, destination)
+    more = [
+        route
+        for route in routes.short_routes(origin, destination, limit=10)
+        if routes.is_fare_route(route)
+    ]
+    return compare(routes.unique([*best, *more]))[: others + 1]
+
+
+def station_name(name: str) -> str:
+    """データの表記に合わせる(市ヶ谷 → 市ケ谷)。"""
+    return name.replace("ヶ", "ケ")
+
+
+def compare(candidates: list[routes.Route]) -> list[Fare]:
+    candidates = sorted(candidates, key=routes.charged_length)
+    ends = {candidates[0][0].origin, candidates[0][-1].destination}
+    fares = [route_fare(route) for route in candidates]
+    for a, b, yen in tables.SPECIFIC_SECTION_FARES:
+        if ends == {a, b}:
+            step = Step("第79条第1項・別表第2号イの7", f"{a}・{b}間の最短経路の特定額 {yen} 円")
+            shortest = fares[0]
+            distance_steps = tuple(s for s in shortest.steps if s.article in ROUTE_ARTICLES)
+            fares[0] = Fare(yen, (*distance_steps, step), shortest.via)
+    return sorted(fares, key=lambda fare: fare.yen)
+
+
+ROUTE_ARTICLES = ("第14条第2項", "第67条・第68条第1項第1号")
+
+
+def route_fare(route: routes.Route) -> Fare:
     """第67条: 1つの経路の大人普通旅客運賃を求める。"""
     steps = [
         Step("第14条第2項", f"{s.line.name} {s.origin} → {s.destination} 営業キロ {s.distance} km")
@@ -113,7 +146,22 @@ def route_fare(route: tuple[lines.Section, ...]) -> Fare:
         steps.append(
             Step(
                 "第67条・第68条第1項第1号",
-                f"{lines.via(route)}で通算した営業キロ {trunk + local} km",
+                f"{routes.via(route)}で通算した営業キロ {trunk + local} km",
+            )
+        )
+    crossing = routes.crossing_of_central_tokyo(route)
+    if crossing:
+        entry, exit_, km = crossing
+        steps.append(Step("第70条第1項", f"都心の太線区間は最短の {entry}〜{exit_} {km} km で計算"))
+    adjustment = routes.tokyo_adjustment(route)
+    if adjustment:
+        inner, outer, change = adjustment
+        trunk += change
+        steps.append(
+            Step(
+                "第87条第1項",
+                f"{outer}は東京駅から 100 km を超えるので、{inner}ではなく東京駅から計算"
+                f" 営業キロ {trunk + local} km",
             )
         )
     if not local:
@@ -121,8 +169,9 @@ def route_fare(route: tuple[lines.Section, ...]) -> Fare:
     elif not trunk:
         fare = local_fare(local)
     else:
-        fare = mixed_fare(trunk, local)
-    return Fare(fare.yen, (*steps, *fare.steps), lines.via(route))
+        converted = sum((s.calculated for s in route if s.line.is_local), Decimal(0))
+        fare = mixed_fare(trunk, local, converted)
+    return Fare(fare.yen, (*steps, *fare.steps), routes.via(route))
 
 
 # ---- 運賃の部品 ----
