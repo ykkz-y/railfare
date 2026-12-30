@@ -1,5 +1,5 @@
 """使い方:
-  python3 -m railfare 大宮 川越   駅名から計算する(川越線のみ)
+  python3 -m railfare 川越 熊谷   駅名から計算する(川越線と、高崎線の大宮〜神保原)
   python3 -m railfare 16.1        営業キロから計算する
 """
 

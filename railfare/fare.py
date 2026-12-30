@@ -64,12 +64,18 @@ def adult_fare(distance: int | str | Decimal) -> Fare:
 
 
 def station_fare(origin: str, destination: str) -> Fare:
-    """駅名から大人普通旅客運賃を求める。今は川越線の駅だけを扱う。"""
-    line = lines.KAWAGOE
-    distance = line.distance(origin, destination)
-    fare = adult_fare(distance)
-    step = Step("第14条第2項", f"{line.name} {origin} → {destination} 営業キロ {distance} km")
-    return Fare(fare.yen, (step, *fare.steps))
+    """駅名から大人普通旅客運賃を求める。扱う駅は lines.LINES を参照。"""
+    route = lines.find_route(origin, destination)
+    steps = [
+        Step("第14条第2項", f"{s.line.name} {s.origin} → {s.destination} 営業キロ {s.distance} km")
+        for s in route
+    ]
+    total = sum(section.distance for section in route)
+    if len(route) > 1:
+        via = "・".join(section.destination for section in route[:-1])
+        steps.append(Step("第67条・第68条第1項第1号", f"{via}経由で通算した営業キロ {total} km"))
+    fare = adult_fare(total)
+    return Fare(fare.yen, (*steps, *fare.steps))
 
 
 def round_up_km(distance: int | str | Decimal) -> int:
