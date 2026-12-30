@@ -115,6 +115,7 @@ $ python3 -m railfare 新宿 高崎
   ほかの経路: 田端・日暮里・赤羽・大宮経由 2090 円
 大人普通旅客運賃: 2090 円
 小児普通旅客運賃: 1040 円(第74条第1項: 大人の半額、10円未満切り捨て)
+学生割引の大人運賃: 1670 円(第28条・第92条・第74条の2: 100 km を超えるので2割引、10円未満切り捨て)
 ```
 
 - 都心を通り抜けるときは、都心の中は最短の距離で計算します(第70条)。
@@ -134,11 +135,19 @@ $ python3 -m railfare 15.2
 小児普通旅客運賃: 170 円(第74条第1項: 大人の半額、10円未満切り捨て)
 ```
 
-Python から使う場合は `railfare.station_fare("川越", "熊谷").yen` または `railfare.adult_fare("15.2").yen` です。小児の運賃は `.yen` を `.child_yen` に変えます。必要なのは Python の標準ライブラリだけです(3.14 で確認)。
+Python から使う場合は `railfare.station_fare("川越", "熊谷").yen` または `railfare.adult_fare("15.2").yen` です。小児の運賃は `.yen` を `.child_yen` に、学生割引の運賃は `.student_yen` に変えます(対象外なら `None`)。必要なのは Python の標準ライブラリだけです(3.14 で確認)。
 
 小児は6才以上12才未満です。6才未満は原則として無料ですが、幼児だけで乗るときなどは小児の運賃がかかります(第73条)。
 
-まだ扱わないもの: 上に書いた以外の駅、他社線、東京駅から 200 km を超える駅の特例(第86条)、IC運賃、料金、割引。
+### 学生割引
+
+営業キロが 100 km を超える区間では、学生割引の運賃も表示します。大人の運賃の2割引で、10円未満は切り捨てです(第28条、第92条、第74条の2)。実際に買うには、学校が発行する割引証が要ります。
+
+- 100 km を超えるかどうかは、換算する前の営業キロで決めます(第14条第1項)。
+- 第87条で東京駅から計算する区間は、東京駅からの営業キロで決めています。たとえば池袋〜高崎は、池袋からは 97.3 km ですが、東京駅からの 105.0 km で計算するので対象にしています。**これは条文に明記がなく、このプログラムの解釈です。**
+- 割引がないときにいちばん安い経路について計算します。その経路が 100 km 以下のとき、100 km を超える遠回りの経路のきっぷに学生割引を使えば安くなるかは、調べません。
+
+まだ扱わないもの: 上に書いた以外の駅、他社線、東京駅から 200 km を超える駅の特例(第86条)、IC運賃、料金、学生割引のほかの割引。
 
 ## テスト
 
@@ -168,6 +177,7 @@ JR東日本のサイトは自動取得ができなかったため、JR東海が�
 | 幹線と地方交通線の区別 | 別表第1号 | [JR東海 旅客営業規則 別表第1号](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000045167.pdf) |
 | 並行する線の計算、都心の通過 | 第69条第1項第2〜5号、第70条第1項・第2項 | [JR東海 旅客営業規則 旅客運賃・料金の通則](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044977.pdf) |
 | 小児の区分と運賃 | 第73条、第74条第1項、第84条の3 | [JR東海 旅客営業規則 旅客運賃・料金の通則](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044977.pdf)、[普通旅客運賃](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044978.pdf) |
+| 学生割引 | 第28条、第74条の2第1項、第92条 | [JR東海 旅客営業規則 普通乗車券の発売](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044972.pdf)、[旅客運賃・料金の通則](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044977.pdf)、[普通旅客運賃](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044978.pdf) |
 | 東京附近の特定運賃 | 第79条第1項、別表第2号イの7 | [JR東海 旅客営業規則 普通旅客運賃](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044978.pdf)、[別表第2号](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000045002.pdf) |
 | 東京山手線内の駅 | 第86条第1項第1号の図、第87条 | [JR東海 旅客営業規則 普通旅客運賃](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044978.pdf) |
 | バリアフリー料金(扱う駅は対象外) | 第78条第2項、第140条 | 同上、[特殊料金](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044985.pdf) |

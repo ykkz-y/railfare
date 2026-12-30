@@ -3,7 +3,7 @@
 金額の誤差を避けるため、途中の計算はすべて銭単位の整数で行う。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import routes, tables
@@ -26,11 +26,22 @@ class Fare:
     yen: int  # 大人の運賃
     steps: tuple[Step, ...]
     via: str = ""  # 「大宮経由」など。駅名から計算したときだけ入る
+    operating_km: Decimal = Decimal(0)  # 運賃計算に使った営業キロ(換算する前)
 
     @property
     def child_yen(self) -> int:
         """第74条第1項: 小児の運賃。大人の運賃を折半し、10円未満を切り捨てる。"""
         return self.yen // 20 * 10
+
+    @property
+    def student_yen(self) -> int | None:
+        """第28条・第92条: 学生割引の運賃。100 km を超える区間だけで、それ以外は None。
+
+        大人の運賃から2割を引き、10円未満を切り捨てる(第74条の2第1項)。
+        """
+        if self.operating_km <= 100:
+            return None
+        return self.yen * 8 // 100 * 10
 
 
 # ---- 運賃 ----
@@ -43,8 +54,10 @@ def adult_fare(distance: Distance) -> Fare:
     km = round_up_km(distance)
     steps = [Step("第8条", f"営業キロ {distance} km → {km} km")]
     if km <= 10:
-        return short_fare(km, tables.SHORT_FARES, "第84条の3第1号", steps)
-    return trunk_rate_fare(km, steps)
+        fare = short_fare(km, tables.SHORT_FARES, "第84条の3第1号", steps)
+    else:
+        fare = trunk_rate_fare(km, steps)
+    return replace(fare, operating_km=to_km(distance))
 
 
 def local_fare(distance: Distance) -> Fare:
@@ -52,11 +65,17 @@ def local_fare(distance: Distance) -> Fare:
     km = round_up_km(distance)
     steps = [Step("第8条", f"営業キロ {distance} km → {km} km")]
     if km <= 10:
-        return short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps)
+        return replace(
+            short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps),
+            operating_km=to_km(distance),
+        )
 
     specific = find_band(km, tables.LOCAL_SPECIFIC_FARES)
     if specific:
-        return specific_fare(specific, "第77条の8第2項・別表第2号イの6", steps)
+        return replace(
+            specific_fare(specific, "第77条の8第2項・別表第2号イの6", steps),
+            operating_km=to_km(distance),
+        )
 
     band = find_band(km, tables.LOCAL_DISTANCE_BANDS)
     if band is None:
@@ -65,7 +84,8 @@ def local_fare(distance: Distance) -> Fare:
     steps.append(
         Step("第77条の8第1項(第77条の6第2項・別表第2号イの4)", f"計算に使う営業キロ {calc_km} km")
     )
-    return rate_fare(km, calc_km, tables.LOCAL_RATES_SEN, "第77条の8第1項・", steps)
+    fare = rate_fare(km, calc_km, tables.LOCAL_RATES_SEN, "第77条の8第1項・", steps)
+    return replace(fare, operating_km=to_km(distance))
 
 
 def mixed_fare(trunk: Distance, local: Distance, converted: Decimal | None = None) -> Fare:
@@ -78,7 +98,9 @@ def mixed_fare(trunk: Distance, local: Distance, converted: Decimal | None = Non
     km = round_up_km(total)
     if km <= 10:
         steps = [Step("第8条", f"営業キロ {total} km → {km} km")]
-        return short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps)
+        return replace(
+            short_fare(km, tables.LOCAL_SHORT_FARES, "第84条の3第2号", steps), operating_km=total
+        )
 
     if converted is None:
         converted = converted_km(local)
@@ -90,7 +112,7 @@ def mixed_fare(trunk: Distance, local: Distance, converted: Decimal | None = Non
         Step("第8条", f"運賃計算キロ {calculated} km → {km} km"),
         Step("第81条の3", "運賃計算キロに幹線の計算(第77条の3)を準用"),
     ]
-    return trunk_rate_fare(km, steps)
+    return replace(trunk_rate_fare(km, steps), operating_km=total)
 
 
 def station_fare(origin: str, destination: str) -> Fare:
@@ -132,7 +154,7 @@ def compare(candidates: list[routes.Route]) -> list[Fare]:
             step = Step("第79条第1項・別表第2号イの7", f"{a}・{b}間の最短経路の特定額 {yen} 円")
             shortest = fares[0]
             distance_steps = tuple(s for s in shortest.steps if s.article in ROUTE_ARTICLES)
-            fares[0] = Fare(yen, (*distance_steps, step), shortest.via)
+            fares[0] = replace(shortest, yen=yen, steps=(*distance_steps, step))
     return sorted(fares, key=lambda fare: fare.yen)
 
 
@@ -184,7 +206,7 @@ def route_fare(route: routes.Route) -> Fare:
     else:
         converted = sum((s.calculated for s in route if s.line.is_local), Decimal(0))
         fare = mixed_fare(trunk, local, converted)
-    return Fare(fare.yen, (*steps, *fare.steps), routes.via(route))
+    return Fare(fare.yen, (*steps, *fare.steps), routes.via(route), trunk + local)
 
 
 # ---- 運賃の部品 ----
