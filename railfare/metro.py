@@ -6,6 +6,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
 
 from .fare import Fare, Step, round_up_km
@@ -85,6 +86,7 @@ STATIONS = NETWORK.stations
 linked = NETWORK.linked
 
 
+@cache
 def station_fare(origin: str, destination: str) -> MetroFare:
     """2つの駅の間の大人普通旅客運賃(きっぷ、鉄道駅バリアフリー料金を含む)。"""
     origin, destination = NETWORK.check(origin, destination)

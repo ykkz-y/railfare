@@ -3,6 +3,7 @@
 import csv
 import heapq
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
 
 from .fare import station_name
@@ -55,12 +56,19 @@ class Network:
 
     def shortest_route(self, origin: str, destination: str) -> Route:
         """最も短い経路。同じ距離なら乗り換えの少ない経路。"""
+        return tuple(
+            Section(self._line[name], a, b) for name, a, b in self._shortest_from(origin)[destination]
+        )
+
+    @cache
+    def _shortest_from(self, origin: str) -> dict[str, tuple[tuple[str, str, str], ...]]:
+        """origin からすべての駅への最も短い経路。区間は (路線名, 乗る駅, 降りる駅)。"""
         queue: list[tuple] = [(Decimal(0), 0, origin, "", ())]
         done = set()
+        found: dict[str, tuple[tuple[str, str, str], ...]] = {}
         while queue:
             km, rides, station, line, route = heapq.heappop(queue)
-            if station == destination:
-                return tuple(Section(self._line[name], a, b) for name, a, b in route)
+            found.setdefault(station, route)
             if (station, line) in done:
                 continue
             done.add((station, line))
@@ -73,7 +81,7 @@ class Network:
                 else:
                     ridden, more = (*route, (name, station, to)), 1
                 heapq.heappush(queue, (km + section.calculated, rides + more, to, name, ridden))
-        raise ValueError(f"経路がありません: {origin}から{destination}")
+        return found
 
 
 def load_lines(path: Path, calculated_km: dict[frozenset[str], Decimal]) -> tuple[Line, ...]:

@@ -1,10 +1,10 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
-JR東日本、東京メトロ、都営地下鉄のうちの2社を扱う。JR→東京メトロ→JR のように、
-会社間で2回以上乗り継ぐ経路は扱わない。
+JR東日本、東京メトロ、都営地下鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
 """
 
 from dataclasses import dataclass, replace
+from functools import cache
 
 from . import fare, metro, routes, toei
 from .fare import Fare, Step
@@ -17,7 +17,7 @@ class Jr:
     """東京メトロ・都営地下鉄のモジュールと同じ形で、JR東日本を扱う。"""
 
     STATIONS = {station for line in routes.LINES for station in line.stations}
-    station_fare = staticmethod(fare.station_fare)
+    station_fare = staticmethod(cache(fare.station_fare))
 
     @staticmethod
     def linked(station: str) -> list[str]:
@@ -196,6 +196,10 @@ def can_connect(first, second, a: str, a_stop: str, b_stop: str, b: str) -> bool
     return True
 
 
+def stop_name(leaving: str, boarding: str) -> str:
+    return leaving if leaving == boarding else f"{leaving}({boarding})"
+
+
 def add_up(first, second, a_fare: Fare, b_fare: Fare, forward: bool) -> tuple[int, list[Step]]:
     """両社の運賃の合計と、そこまでの計算。乗る順に並べる。"""
     parts = [(LABELS[first], a_fare), (LABELS[second], b_fare)]
@@ -247,8 +251,7 @@ def transfer_fare(kind, first, second, a: str, a_stop: str, b_stop: str, b: str,
                     )
                 )
 
-    stops = (a_stop, b_stop) if forward else (b_stop, a_stop)
-    name = stops[0] if stops[0] == stops[1] else f"{stops[0]}({stops[1]})"
+    name = stop_name(a_stop, b_stop) if forward else stop_name(b_stop, a_stop)
     return kind(
         yen,
         tuple(steps),

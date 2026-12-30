@@ -1,6 +1,6 @@
-"""JR東日本、東京メトロ、都営地下鉄と、そのうち2社の乗り継ぎの運賃を、まとめて調べる。"""
+"""JR東日本、東京メトロ、都営地下鉄と、会社間の乗り継ぎの運賃を、まとめて調べる。"""
 
-from . import fare, metro, routes, toei, transfer
+from . import fare, metro, routes, toei, transfer, two_transfers
 from .fare import Fare, station_name
 
 # 名前は同じでも、会社によって場所が違う駅。
@@ -10,12 +10,14 @@ DIFFERENT_PLACES = {
 }
 
 MAX_TRANSFERS = 3
+MAX_TWO_TRANSFERS = 2
 
 
 def company_fares(origin: str, destination: str) -> list[Fare]:
-    """1つの会社だけの運賃と、2社の乗り継ぎの運賃を、安い順に並べる。
+    """1つの会社だけの運賃と、会社間の乗り継ぎの運賃を、安い順に並べる。
 
     1つの会社だけで行けるときは、それより安い乗り継ぎと、割引や特例のある乗り継ぎだけを加える。
+    2回の乗り継ぎは、1回までの乗り継ぎより安いときだけ加える。
     """
     pair = [station_name(origin), station_name(destination)]
     for station in pair:
@@ -46,7 +48,18 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
             for found in transfers:
                 if uses_jr(found, end) not in {uses_jr(other, end) for other in [*fares, *shown]}:
                     shown.append(found)
-    return sorted([*fares, *shown], key=lambda found: found.yen)
+    found = [*fares, *shown]
+
+    def places(fare: Fare) -> tuple[bool, ...]:
+        """別の場所にある同じ名前の駅の、どちらを使うか。"""
+        return tuple(uses_jr(fare, end) for end in (0, 1) if pair[end] in DIFFERENT_PLACES)
+
+    cheaper = [
+        two
+        for two in two_transfers.station_fares(*pair)
+        if all(two.yen < one.yen for one in found if places(one) == places(two))
+    ]
+    return sorted([*found, *cheaper[:MAX_TWO_TRANSFERS]], key=lambda fare: fare.yen)
 
 
 def uses_jr(found: Fare, end: int) -> bool:

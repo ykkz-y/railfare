@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 from .fare import Fare, Step, round_up_km
@@ -45,6 +46,7 @@ class ToeiFare(Fare):
         return None
 
 
+@cache
 def station_fare(origin: str, destination: str) -> ToeiFare:
     """2つの駅の間の大人片道普通旅客運賃(きっぷ)。"""
     origin, destination = NETWORK.check(origin, destination)
