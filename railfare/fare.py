@@ -154,6 +154,14 @@ def route_fare(route: routes.Route) -> Fare:
                 f"{routes.via(route)}で通算した営業キロ {trunk + local} km",
             )
         )
+    if routes.replaced_line(route) == "京葉線":
+        # ほかの路線は、別の経路より長いので最短にならない。京葉線は同じ距離なので、ここに来る。
+        steps.append(
+            Step(
+                "第69条第1項第5号",
+                "東京〜蘇我は京葉線に乗っても総武本線・外房線の営業キロ 43.0 km で計算",
+            )
+        )
     crossing = routes.crossing_of_central_tokyo(route)
     if crossing:
         entry, exit_, km = crossing

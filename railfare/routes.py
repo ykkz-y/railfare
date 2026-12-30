@@ -71,11 +71,12 @@ CENTRAL_TOKYO = Zone(
     ("総武本線", "東京", "錦糸町"),
 )
 
-# 第69条第1項第2〜4号: 全部を通ると、別の経路(右)の営業キロで計算する路線。
+# 第69条第1項第2〜5号: 端から端まで通ると、別の経路(右。規則の○印)の営業キロで計算する路線。
 REPLACED_LINES = {
-    "東北本線(尾久経由)": "東北本線",
-    "東北本線(戸田公園経由)": "東北本線",
-    "東海道本線(西大井経由)": "東海道本線",
+    "東北本線(尾久経由)": (("東北本線", "日暮里", "赤羽"),),
+    "東北本線(戸田公園経由)": (("東北本線", "赤羽", "大宮"),),
+    "東海道本線(西大井経由)": (("東海道本線", "品川", "鶴見"),),
+    "京葉線": (("総武本線", "東京", "千葉"), ("外房線", "千葉", "蘇我")),
 }
 
 
@@ -257,15 +258,32 @@ def short_routes(origin: str, destination: str, limit: int) -> list[Route]:
 # ---- 計算に使う経路の決まり ----
 
 
+def replaced_line(route: Route) -> str | None:
+    """第69条第1項で、別の経路の営業キロを使うことになる路線。なければ None。
+
+    別の経路の線路にもまたがって乗るときは当てはまらない(同項本文)。
+    """
+    used = {(s.line.name, frozenset(pair)) for s in route for pair in pairwise(s.path)}
+    for section in route:
+        name, stations = section.line.name, tuple(section.line.stations)
+        if name in REPLACED_LINES and {section.origin, section.destination} == {
+            stations[0],
+            stations[-1],
+        }:
+            other = {
+                (line, frozenset(pair))
+                for line, a, b in REPLACED_LINES[name]
+                for pair in pairwise(Section(LINE[line], a, b).path)
+            }
+            if not used & other:
+                return name
+    return None
+
+
 def is_fare_route(route: Route) -> bool:
-    """運賃計算にそのまま使える経路か。使えない経路は、別の短い経路の運賃になる。"""
-    if any(
-        section.line.name in REPLACED_LINES
-        and {section.origin, section.destination}
-        == {next(iter(section.line.stations)), next(reversed(section.line.stations))}
-        for section in route
-    ):
-        return False  # 第69条第1項
+    """運賃計算にそのまま使える経路か。使えない経路は、別の経路の運賃になる。"""
+    if replaced_line(route):
+        return False  # 第69条第1項、第70条第2項
     crossing = crossing_of_central_tokyo(route)
     if crossing is None:
         return True

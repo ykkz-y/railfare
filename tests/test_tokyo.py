@@ -8,6 +8,7 @@ from railfare.lines import Section
 from railfare.routes import (
     CENTRAL_TOKYO,
     LINE,
+    REPLACED_LINES,
     YAMANOTE,
     cheapest_candidates,
     is_fare_route,
@@ -40,6 +41,37 @@ class FareRoutes(unittest.TestCase):
         self.assertFalse(is_fare_route(route(("東海道本線(西大井経由)", "品川", "鶴見"))))
         self.assertFalse(is_fare_route(route(("東北本線(戸田公園経由)", "大宮", "赤羽"))))
         self.assertTrue(is_fare_route(route(("東北本線(戸田公園経由)", "戸田", "赤羽"))))
+
+    def test_article_69_except_when_both_lines_are_used(self):
+        """第69条第1項本文: 両方の線路にまたがるときは、乗るとおりに計算する。"""
+        keiyo = ("京葉線", "東京", "蘇我")
+        self.assertFalse(is_fare_route(route(keiyo)))
+        self.assertTrue(is_fare_route(route(keiyo, ("外房線", "蘇我", "本千葉"))))
+
+    def test_article_69_keiyo_line(self):
+        """東京〜蘇我は、京葉線も総武本線・外房線(39.2 + 3.8)も 43.0 km。"""
+        for name, parts in REPLACED_LINES.items():
+            other = sum(section.distance for section in route(*parts))
+            stations = tuple(LINE[name].stations)
+            own = Section(LINE[name], stations[0], stations[-1]).distance
+            with self.subTest(line=name):
+                if name == "京葉線":
+                    self.assertEqual((own, other), (Decimal("43.0"), Decimal("43.0")))
+                else:
+                    self.assertGreater(own, other)
+        fare = station_fare("東京", "蘇我")
+        self.assertEqual(fare.yen, 810)  # 43 km: 729.28 → 730、税 73 → 80
+        self.assertIn("第69条第1項第5号", [step.article for step in fare.steps])
+
+    def test_article_70_2(self):
+        """第70条第2項: 蘇我と中野方面の間は、千葉・錦糸町と都心の最短で計算する。
+
+        3.8 + 34.4 + 4.3 + 御茶ノ水〜阿佐ケ谷 14.7 = 57.2 → 58 km
+        京葉線と東京を通る 43.0 + 17.3 = 60.3 → 61 km (1230 円)では計算しない。
+        """
+        fares = station_fares("蘇我", "阿佐ケ谷", others=2)
+        self.assertEqual(fares[0].yen, 1040)
+        self.assertFalse([fare for fare in fares if "東京" in fare.via])
 
     def test_article_70(self):
         """都心を通り抜けるときは、太線区間の中で遠回りした経路は使わない。"""
