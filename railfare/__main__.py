@@ -26,6 +26,7 @@ def main() -> int:
         for other in others:
             print(f"  ほかの経路: {other.via} {other.yen} 円")
     print(f"大人普通旅客運賃: {fare.yen} 円")
+    print(f"小児普通旅客運賃: {fare.child_yen} 円(第74条第1項: 大人の半額、10円未満切り捨て)")
     return 0
 
 

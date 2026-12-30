@@ -23,9 +23,14 @@ class Step:
 
 @dataclass(frozen=True)
 class Fare:
-    yen: int
+    yen: int  # 大人の運賃
     steps: tuple[Step, ...]
     via: str = ""  # 「大宮経由」など。駅名から計算したときだけ入る
+
+    @property
+    def child_yen(self) -> int:
+        """第74条第1項: 小児の運賃。大人の運賃を折半し、10円未満を切り捨てる。"""
+        return self.yen // 20 * 10
 
 
 # ---- 運賃 ----
