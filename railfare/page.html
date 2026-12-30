@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>運賃計算 railfare</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --ink: #1c2540; --soft: #5a6482; --band: #3a4b9b; --mark: #f0bf2c;
+  --board: #ffffff; --wall: #dfe4ee; --line: #c3cadb; --ticket: #d3e6e0; --bad: #a32638;
+}
+*, ::before, ::after { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--wall); color: var(--ink); line-height: 1.7;
+  font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
+}
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 1rem; margin: 0 0 .75rem; }
+h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+
+/* 駅名標 */
+.sign { background: var(--board); display: grid; grid-template-columns: 1fr auto 1fr; padding-top: 1.5rem; }
+.stop { position: relative; padding: 0 1.5rem; text-align: center; min-width: 0; }
+.stop label { color: var(--soft); font-size: .9rem; }
+.stop input {
+  display: block; width: 100%; border: 0; border-bottom: 2px solid var(--line); background: none;
+  text-align: center; font-weight: 700; font-size: clamp(1.5rem, 5.5vw, 3rem); line-height: 1.4; padding: 0;
+}
+.stop input:focus-visible { outline: none; border-color: var(--band); background: #eef1fa; }
+.stop input::placeholder { color: #707a96; font-weight: 400; font-size: 1.1rem; }
+.kana { min-height: 1.7em; }
+.swap { align-self: center; background: none; border: 2px solid var(--line); border-radius: 2rem; padding: .3rem 1rem; cursor: pointer; }
+.swap:hover { border-color: var(--band); }
+.band { grid-column: 1 / -1; height: 1.75rem; margin-top: .75rem; background: var(--band); display: grid; grid-template-columns: 1fr 1fr; }
+.band i { justify-self: center; width: 1.75rem; background: var(--mark); }
+.list {
+  position: absolute; z-index: 2; left: 1.5rem; right: 1.5rem; margin: 0; padding: 0; list-style: none; text-align: left;
+  margin-top: -1.7em;
+  background: var(--board); border: 2px solid var(--band); max-height: 18rem; overflow-y: auto;
+}
+.list li { padding: .4rem .8rem; cursor: pointer; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.list li span { color: var(--soft); font-size: .9rem; }
+.list li[aria-selected=true] { background: var(--band); color: #fff; }
+.list li[aria-selected=true] span { color: #fff; }
+
+#message { padding: 2rem 1.5rem; }
+#message.bad { color: var(--bad); font-weight: 700; }
+#result { background: var(--board); padding: 2rem 1.5rem; }
+section + section { margin-top: 2.5rem; }
+
+/* きっぷ */
+.fares { background: var(--ticket); display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 3rem; padding: 1rem 1.5rem; margin: 0; }
+.fares div { display: flex; align-items: baseline; gap: .75rem; }
+.fares dd { margin: 0; font-weight: 700; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.fares .adult dd { font-size: 3rem; line-height: 1.2; }
+.note { color: var(--soft); font-size: .9rem; margin: .5rem 0 0; }
+
+/* 経路 */
+.choices { border: 0; padding: 0; margin: 0 0 1.25rem; }
+.choices label { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; padding: .5rem .25rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.choices label:has(:checked) { font-weight: 700; }
+.choices input { accent-color: var(--band); }
+.path { list-style: none; margin: 0; padding: 0; }
+.path li { position: relative; padding-left: 2rem; }
+.path li::before { content: ""; position: absolute; left: .55rem; top: 0; bottom: 0; width: .4rem; background: var(--band); }
+.path .at { font-weight: 700; }
+.path .at::after { content: ""; position: absolute; left: .25rem; top: .4rem; width: 1rem; height: 1rem; background: var(--board); border: .25rem solid var(--band); border-radius: 50%; }
+.path .at:first-child::before { top: 50%; }
+.path .at:last-child::before { bottom: 50%; }
+.path .ride { color: var(--soft); padding-block: .3rem; }
+
+/* 条文 */
+.steps { margin: 0; }
+.steps div { display: grid; grid-template-columns: 17rem 1fr; gap: 0 1.5rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.steps dt { color: var(--band); font-weight: 700; }
+.steps dd { margin: 0; }
+footer { margin-top: 1rem; font-size: .9rem; }
+
+@media (max-width: 40rem) {
+  .sign { grid-template-columns: 1fr; gap: .75rem; }
+  .swap { justify-self: center; }
+  .band { margin-top: 0; }
+  .steps div { grid-template-columns: 1fr; }
+  .fares { gap: .25rem 2rem; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>きっぷの運賃を、条文どおりに計算する</h1>
+  <form class="sign" id="form" autocomplete="off">
+    <div class="stop">
+      <label for="from">乗る駅</label>
+      <input id="from" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list">
+      <div class="kana"></div>
+      <ul class="list" id="from-list" role="listbox" aria-label="乗る駅の候補" hidden></ul>
+    </div>
+    <button class="swap" type="button" id="swap">入れかえる</button>
+    <div class="stop">
+      <label for="to">降りる駅</label>
+      <input id="to" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list">
+      <div class="kana"></div>
+      <ul class="list" id="to-list" role="listbox" aria-label="降りる駅の候補" hidden></ul>
+    </div>
+    <div class="band" aria-hidden="true"><i></i><i></i></div>
+  </form>
+  <div id="message" role="status">駅の一覧を読み込んでいます。</div>
+  <div id="result" hidden>
+    <section>
+      <dl class="fares" id="fares"></dl>
+      <p class="note" id="student-note"></p>
+    </section>
+    <section>
+      <h2>経路</h2>
+      <fieldset class="choices" id="choices"></fieldset>
+      <ol class="path" id="path"></ol>
+      <p class="note">すべて東京近郊区間の中なので、どの経路のきっぷでも、ほかの経路に乗れます(第157条第2項)。</p>
+    </section>
+    <section>
+      <h2>計算の根拠(旅客営業規則)</h2>
+      <dl class="steps" id="steps"></dl>
+    </section>
+  </div>
+  <footer>非公式・学習目的です。鉄道会社とは関係がありません。実際の運賃は、鉄道会社の案内で確認してください。</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, name) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (name) node.className = name;
+  return node;
+};
+const yen = (n) => n.toLocaleString("ja-JP") + " 円";
+const tidy = (s) => s.trim().replaceAll("ヶ", "ケ");
+const hiragana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+let stations = [], kana = new Map(), request = 0;
+
+function say(text, bad = false) {
+  $("message").textContent = text;
+  $("message").className = bad ? "bad" : "";
+  $("message").hidden = !text;
+  if (text) $("result").hidden = true;
+}
+
+function find(text) {
+  const word = tidy(text), reading = hiragana(word);
+  if (!word) return [];
+  const rank = (s) => s.name === word ? 0 : s.name.startsWith(word) || s.kana.startsWith(reading) ? 1 : s.name.includes(word) ? 2 : 9;
+  return stations.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s).slice(0, 30);
+}
+
+function setUp(input) {
+  const list = $(input.id + "-list");
+  let active = 0, found = [];
+  const close = () => {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+  const mark = (i) => {
+    active = i;
+    [...list.children].forEach((li, k) => li.setAttribute("aria-selected", k === i));
+    if (list.children[i]) {
+      list.children[i].scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", list.children[i].id);
+    }
+  };
+  const choose = (s) => { input.value = s.name; close(); update(); };
+  input.addEventListener("input", () => {
+    found = find(input.value);
+    list.replaceChildren(...found.map((s, i) => {
+      const li = el("li", s.name);
+      li.id = `${input.id}-${i}`;
+      li.setAttribute("role", "option");
+      li.append(el("span", s.kana));
+      li.addEventListener("pointerdown", (e) => { e.preventDefault(); });
+      li.addEventListener("click", () => choose(s));
+      return li;
+    }));
+    list.hidden = !found.length;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+    mark(0);
+    update();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || list.hidden) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); mark((active + 1) % found.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); mark((active + found.length - 1) % found.length); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(found[active]); }
+    else if (e.key === "Escape") close();
+  });
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("blur", () => {
+    close();
+    const word = tidy(input.value), same = stations.filter((s) => s.kana === hiragana(word));
+    if (!kana.has(word) && same.length === 1) input.value = same[0].name;
+    update(true);
+  });
+}
+
+async function update(done = false) {
+  const names = ["from", "to"].map((id) => tidy($(id).value));
+  ["from", "to"].forEach((id, i) => { $(id).parentElement.querySelector(".kana").textContent = kana.get(names[i]) ?? ""; });
+  const mine = ++request;
+  const unknown = names.find((name) => name && !kana.has(name));
+  if (unknown) return say(done ? `「${unknown}」は扱っていない駅です。候補から選んでください。` : "候補から駅を選んでください。", done);
+  if (!names[0] || !names[1]) return say("乗る駅と降りる駅を入れると、運賃と計算の根拠が出ます。");
+  if (names[0] === names[1]) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
+  const query = new URLSearchParams({ from: names[0], to: names[1] });
+  try {
+    const response = await fetch("/api/fares?" + query);
+    const data = await response.json();
+    if (mine !== request) return;
+    if (!response.ok) return say(data.error, true);
+    history.replaceState(null, "", "?" + query);
+    document.title = `${names[0]}から${names[1]}の運賃`;
+    show(data);
+  } catch {
+    if (mine === request) say("計算するプログラムにつながりません。止まっていないか確かめてください。", true);
+  }
+}
+
+function show(fares) {
+  say("");
+  $("choices").replaceChildren(el("legend", fares.length > 1 ? "安い順です。選ぶと、その経路の計算を表示します。" : ""), ...fares.map((fare, i) => {
+    const label = el("label"), radio = el("input");
+    Object.assign(radio, { type: "radio", name: "route", checked: i === 0 });
+    radio.addEventListener("change", () => detail(fare));
+    label.append(radio, el("span", fare.via), el("span", yen(fare.adult)));
+    return label;
+  }));
+  detail(fares[0]);
+  $("result").hidden = false;
+}
+
+function detail(fare) {
+  const price = (name, value, kind) => {
+    const div = el("div", null, kind);
+    div.append(el("dt", name), el("dd", yen(value)));
+    return div;
+  };
+  $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
+  if (fare.student) $("fares").append(price("学割", fare.student));
+  $("student-note").textContent = fare.student
+    ? "小児は6才以上12才未満で、大人の半額です(第74条)。学割は大人の2割引で、学校の割引証が要ります(第28条・第92条)。"
+    : "小児は6才以上12才未満で、大人の半額です(第74条)。学割は、100 km を超える区間だけで使えます(第28条)。";
+  const stops = [el("li", fare.sections[0].origin, "at")];
+  for (const s of fare.sections) stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", s.destination, "at"));
+  $("path").replaceChildren(...stops);
+  $("steps").replaceChildren(...fare.steps.map((step) => {
+    const div = el("div");
+    div.append(el("dt", step.article), el("dd", step.text));
+    return div;
+  }));
+}
+
+$("form").addEventListener("submit", (e) => e.preventDefault());
+$("swap").addEventListener("click", () => {
+  [$("from").value, $("to").value] = [$("to").value, $("from").value];
+  update();
+});
+setUp($("from"));
+setUp($("to"));
+fetch("/api/stations").then((r) => r.json()).then((data) => {
+  stations = data;
+  kana = new Map(data.map((s) => [s.name, s.kana]));
+  const query = new URLSearchParams(location.search);
+  $("from").value = query.get("from") ?? "";
+  $("to").value = query.get("to") ?? "";
+  update(true);
+}).catch(() => say("計算するプログラムにつながりません。止まっていないか確かめてください。", true));
+</script>
+</body>
+</html>

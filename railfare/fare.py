@@ -27,6 +27,7 @@ class Fare:
     steps: tuple[Step, ...]
     via: str = ""  # 「大宮経由」など。駅名から計算したときだけ入る
     operating_km: Decimal = Decimal(0)  # 運賃計算に使った営業キロ(換算する前)
+    route: routes.Route = ()  # 乗る区間。駅名から計算したときだけ入る
 
     @property
     def child_yen(self) -> int:
@@ -206,7 +207,7 @@ def route_fare(route: routes.Route) -> Fare:
     else:
         converted = sum((s.calculated for s in route if s.line.is_local), Decimal(0))
         fare = mixed_fare(trunk, local, converted)
-    return Fare(fare.yen, (*steps, *fare.steps), routes.via(route), trunk + local)
+    return Fare(fare.yen, (*steps, *fare.steps), routes.via(route), trunk + local, route)
 
 
 # ---- 運賃の部品 ----

@@ -1,0 +1,56 @@
+"""画面から呼ばれる部分。"""
+
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+from railfare import station_fare
+from railfare.lines import LINES
+from railfare.web import Handler
+
+
+class Web(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def get(self, path, **query):
+        port = self.server.server_address[1]
+        with urlopen(f"http://127.0.0.1:{port}{path}?{urlencode(query)}") as response:
+            return response.read().decode()
+
+    def test_page(self):
+        self.assertIn("非公式・学習目的", self.get("/"))
+
+    def test_stations(self):
+        stations = {s["name"]: s["kana"] for s in json.loads(self.get("/api/stations"))}
+        self.assertEqual(set(stations), {name for line in LINES for name in line.stations})
+        self.assertEqual(stations["宇都宮"], "うつのみや")
+        self.assertTrue(all(stations.values()))
+
+    def test_fares(self):
+        fare = json.loads(self.get("/api/fares", **{"from": "上野", "to": "宇都宮"}))[0]
+        self.assertEqual((fare["adult"], fare["child"], fare["student"]), (2090, 1040, 1670))
+        self.assertEqual(fare["sections"][0]["origin"], "上野")
+        self.assertEqual(len(fare["steps"]), len(station_fare("上野", "宇都宮").steps))
+
+    def test_unknown_station(self):
+        with self.assertRaises(HTTPError) as caught:
+            self.get("/api/fares", **{"from": "上野", "to": "大阪"})
+        self.assertEqual(caught.exception.code, 400)
+        self.assertIn("大阪", json.loads(caught.exception.read())["error"])
+        caught.exception.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,6 +15,7 @@ class Line:
     stations: dict[str, Decimal]  # 駅名 → 起点からの営業キロ
     is_local: bool = False  # 地方交通線(別表第1号)なら True
     converted: dict[str, Decimal] | None = None  # 地方交通線の、起点からの賃率換算キロ
+    kana: dict[str, str] | None = None  # 駅名 → 読み
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,13 @@ def load_line(name: str, data_name: str, first: str, last: str) -> Line:
         }
 
     is_local = kinds == {"地方交通線"}
-    return Line(name, column("eigyoDeciKm"), is_local, column("giseiDeciKm") if is_local else None)
+    return Line(
+        name,
+        column("eigyoDeciKm"),
+        is_local,
+        column("giseiDeciKm") if is_local else None,
+        {station: row["kana"] for station, row in zip(names[section], rows[section])},
+    )
 
 
 DISTANCES = read_distances()
