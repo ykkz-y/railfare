@@ -37,6 +37,10 @@ class Network:
                 self._neighbors[a].append(Section(line, a, b))
                 self._neighbors[b].append(Section(line, b, a))
 
+    def sections(self, station: str) -> list[Section]:
+        """隣の駅までの区間。"""
+        return self._neighbors[station]
+
     def linked(self, station: str) -> list[str]:
         return [b if station == a else a for a, b in self._linked if station in (a, b)]
 

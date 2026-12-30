@@ -5,14 +5,17 @@
 
 import json
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import lines, metro
+from . import lines, metro, routes
 from .companies import company_fares, place_note
 from .fare import Fare
+from .railmap import place, railmap
 from .transfer import COMPANIES, LABELS, Jr
+from .waypoints import PLACES, prepare, waypoint_fares
 
 PAGE = Path(__file__).with_name("page.html")
 DEFAULT_PORT = 8460
@@ -49,11 +52,19 @@ def as_dict(fare: Fare) -> dict:
                 "origin": s.origin,
                 "destination": s.destination,
                 "km": str(s.distance),
+                "stops": [place(name, Jr if s.line in routes.LINES else None) for name in s.path],
             }
             for s in fare.route
         ],
         "steps": [{"article": step.article, "text": step.text} for step in fare.steps],
     }
+
+
+def fares_through(origin: str, via: list[str], destination: str) -> list[Fare]:
+    """via の駅を順に通る運賃。通る駅の指定がなければ、すべての会社の運賃を調べる。"""
+    if via or {origin, destination} & set(PLACES):
+        return waypoint_fares([origin, *via, destination])
+    return company_fares(origin, destination)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,11 +74,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, "text/html", PAGE.read_bytes())
         elif url.path == "/api/stations":
             self.reply_json(200, stations())
+        elif url.path == "/api/map":
+            self.reply_json(200, railmap())
         elif url.path == "/api/fares":
             query = parse_qs(url.query)
             try:
                 pair = query.get("from", [""])[0], query.get("to", [""])[0]
-                fares = company_fares(*pair)
+                fares = fares_through(pair[0], query.get("via", []), pair[1])
             except ValueError as error:
                 self.reply_json(400, {"error": str(error)})
             else:
@@ -99,6 +112,8 @@ def main() -> int:
     except OSError as error:
         print(f"ポート {port} で始められません: {error}", file=sys.stderr)
         return 1
+    # 初めの1回が遅くならないように、乗り継ぐ駅の間の運賃を先に計算しておく。
+    threading.Thread(target=prepare, daemon=True).start()
     print(f"http://127.0.0.1:{port}/ で動いています(止めるときは Ctrl+C)", flush=True)
     try:
         server.serve_forever()

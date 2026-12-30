@@ -66,6 +66,21 @@ class Web(unittest.TestCase):
             [("東京メトロ", 180, 90), ("JR東日本", 1410, 700)],
         )
 
+    def test_via(self):
+        query = [("from", "新宿"), ("via", "八王子"), ("to", "渋谷")]
+        port = self.server.server_address[1]
+        with urlopen(f"http://127.0.0.1:{port}/api/fares?{urlencode(query)}") as response:
+            fare = json.loads(response.read())["fares"][0]
+        self.assertEqual(fare["company"], "JR東日本")
+        self.assertIn("八王子", [stop for s in fare["sections"] for stop in s["stops"]])
+
+    def test_map(self):
+        stations = json.loads(self.get("/api/map"))["stations"]
+        fares = json.loads(self.get("/api/fares", **{"from": "大和", "to": "小山"}))["fares"]
+        stops = {stop for fare in fares for s in fare["sections"] for stop in s["stops"]}
+        self.assertIn("大和(水戸線)", stops)
+        self.assertLessEqual(stops, set(stations))
+
     def test_unknown_station(self):
         with self.assertRaises(HTTPError) as caught:
             self.get("/api/fares", **{"from": "上野", "to": "大阪"})

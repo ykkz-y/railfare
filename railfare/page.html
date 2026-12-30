@@ -15,7 +15,7 @@ body {
   margin: 0; background: var(--wall); color: var(--ink); line-height: 1.7;
   font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
 }
-main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+main { max-width: 100rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 h1 { font-size: 1rem; margin: 0 0 .75rem; }
 h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
 button, input { font: inherit; color: inherit; }
@@ -46,7 +46,39 @@ button, input { font: inherit; color: inherit; }
 .list li[aria-selected=true] { background: var(--band); color: #fff; }
 .list li[aria-selected=true] span { color: #fff; }
 
-#message { padding: 2rem 1.5rem; }
+/* 通る駅 */
+.vias { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; padding: .25rem 1.5rem 0; }
+.vias ol { display: contents; list-style: none; }
+.vias li.via { display: flex; align-items: center; border: 2px solid var(--mark); border-radius: 2rem; padding-left: .9rem; font-weight: 700; }
+.vias li.via button { border: 0; background: none; padding: .2rem .8rem .2rem .5rem; cursor: pointer; color: var(--soft); }
+.vias label { color: var(--soft); font-size: .9rem; }
+.add { position: relative; }
+.add input { width: 13rem; border: 0; border-bottom: 2px solid var(--line); background: none; padding: .2rem .3rem; }
+.add input:focus-visible { outline: none; border-color: var(--band); background: #eef1fa; }
+.add input::placeholder { color: #707a96; }
+.add .list { left: 0; right: auto; width: 20rem; max-width: 80vw; margin-top: 0; }
+
+/* 路線図 */
+.work { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.map { background: var(--board); padding: 1rem 1.5rem; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-bottom: .6rem; }
+.tools fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.tools legend { float: left; margin-right: 1rem; color: var(--soft); }
+.tools input { accent-color: var(--band); }
+.tools button, .zoom button { background: var(--board); border: 2px solid var(--line); border-radius: 2rem; padding: .15rem .9rem; cursor: pointer; }
+.tools button:hover:enabled, .zoom button:hover { border-color: var(--band); }
+.tools button:disabled { color: #8a92a8; cursor: default; }
+.hint { flex-basis: 100%; margin: 0; font-weight: 700; }
+.canvas { position: relative; height: min(62vh, 40rem); background: #f4f6fa; overflow: hidden; }
+.canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.canvas canvas.over { cursor: pointer; }
+.zoom { position: absolute; right: .75rem; top: .75rem; display: grid; gap: .4rem; }
+.zoom button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 .6rem; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; padding: .3rem .7rem; font-size: .9rem; line-height: 1.5; max-width: 18rem; }
+.tip b { font-size: 1rem; }
+.source { margin: .4rem 0 0; font-size: .8rem; color: var(--soft); }
+
+#message { background: var(--board); padding: 2rem 1.5rem; }
 #message.bad { color: var(--bad); font-weight: 700; }
 #result { background: var(--board); padding: 2rem 1.5rem; }
 section + section { margin-top: 2.5rem; }
@@ -81,6 +113,12 @@ section + section { margin-top: 2.5rem; }
 .steps dd { margin: 0; }
 footer { margin-top: 1rem; font-size: .9rem; }
 
+@media (min-width: 68rem) {
+  .work { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .map { position: sticky; top: 0; }
+  .canvas { height: calc(100vh - 26rem); min-height: 27rem; }
+  .steps div { grid-template-columns: 11rem 1fr; }
+}
 @media (max-width: 40rem) {
   .sign { grid-template-columns: 1fr; gap: .75rem; }
   .swap { justify-self: center; }
@@ -107,8 +145,40 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <div class="kana"></div>
       <ul class="list" id="to-list" role="listbox" aria-label="降りる駅の候補" hidden></ul>
     </div>
+    <div class="vias">
+      <label for="via">通る駅</label>
+      <ol id="vias"></ol>
+      <div class="add">
+        <input id="via" placeholder="駅名を入れて足す" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="via-list">
+        <ul class="list" id="via-list" role="listbox" aria-label="通る駅の候補" hidden></ul>
+      </div>
+    </div>
     <div class="band" aria-hidden="true"><i></i><i></i></div>
   </form>
+  <div class="work">
+  <section class="map" aria-label="路線図">
+    <div class="tools">
+      <p class="hint" id="hint" role="status"></p>
+      <fieldset>
+        <legend>押した駅を</legend>
+        <label><input type="radio" name="mode" value="end" checked> 行き先にする</label>
+        <label><input type="radio" name="mode" value="middle"> 途中に通す</label>
+      </fieldset>
+      <button type="button" id="undo">1つ戻す</button>
+      <button type="button" id="clear">すべて消す</button>
+    </div>
+    <div class="canvas" id="box">
+      <canvas id="canvas"></canvas>
+      <div class="zoom">
+        <button type="button" id="in" aria-label="拡大">+</button>
+        <button type="button" id="out" aria-label="縮小">−</button>
+        <button type="button" id="whole">全体</button>
+      </div>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+    <p class="source">白黒の線はJR東日本です。都心を広げ、郊外を縮めて描いています。駅の位置は「国土数値情報(鉄道データ)」(国土交通省)を加工して作成。</p>
+  </section>
+  <div>
   <div id="message" role="status">駅の一覧を読み込んでいます。</div>
   <div id="result" hidden>
     <section>
@@ -128,6 +198,8 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <dl class="steps" id="steps"></dl>
     </section>
   </div>
+  </div>
+  </div>
   <footer>非公式・学習目的です。鉄道会社とは関係がありません。実際の運賃は、鉄道会社の案内で確認してください。</footer>
 </main>
 <script>
@@ -141,13 +213,14 @@ const el = (tag, text, name) => {
 const yen = (n) => n.toLocaleString("ja-JP") + " 円";
 const tidy = (s) => s.trim().normalize("NFKC").replaceAll("ヶ", "ケ");
 const hiragana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-let stations = [], kana = new Map(), request = 0;
+let stations = [], kana = new Map(), request = 0, vias = [], past = [];
+const MAX_VIAS = 5;
 
 function say(text, bad = false) {
   $("message").textContent = text;
   $("message").className = bad ? "bad" : "";
   $("message").hidden = !text;
-  if (text) $("result").hidden = true;
+  if (text) { $("result").hidden = true; map.trace([]); }
 }
 
 function find(text) {
@@ -157,7 +230,7 @@ function find(text) {
   return stations.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s).slice(0, 30);
 }
 
-function setUp(input) {
+function setUp(input, chosen) {
   const list = $(input.id + "-list");
   let active = 0, found = [];
   const close = () => {
@@ -173,7 +246,7 @@ function setUp(input) {
       input.setAttribute("aria-activedescendant", list.children[i].id);
     }
   };
-  const choose = (s) => { input.value = s.name; close(); update(); };
+  const choose = (s) => { input.value = s.name; close(); chosen ? chosen(s.name) : update(); };
   input.addEventListener("input", () => {
     found = find(input.value);
     list.replaceChildren(...found.map((s, i) => {
@@ -188,7 +261,7 @@ function setUp(input) {
     list.hidden = !found.length;
     input.setAttribute("aria-expanded", String(!list.hidden));
     mark(0);
-    update();
+    if (!chosen) update();
   });
   input.addEventListener("keydown", (e) => {
     if (e.isComposing || list.hidden) return;
@@ -200,6 +273,7 @@ function setUp(input) {
   input.addEventListener("focus", () => input.select());
   input.addEventListener("blur", () => {
     close();
+    if (chosen) { input.value = ""; return; }
     const word = tidy(input.value), same = stations.filter((s) => s.kana === hiragana(word));
     if (!kana.has(word) && same.length === 1) input.value = same[0].name;
     update(true);
@@ -209,12 +283,16 @@ function setUp(input) {
 async function update(done = false) {
   const names = ["from", "to"].map((id) => tidy($(id).value));
   ["from", "to"].forEach((id, i) => { $(id).parentElement.querySelector(".kana").textContent = kana.get(names[i]) ?? ""; });
+  showVias();
+  map.mark(names[0], vias, names[1]);
   const mine = ++request;
   const unknown = names.find((name) => name && !kana.has(name));
   if (unknown) return say(done ? `「${unknown}」は扱っていない駅です。候補から選んでください。` : "候補から駅を選んでください。", done);
   if (!names[0] || !names[1]) return say("乗る駅と降りる駅を入れると、運賃と計算の根拠が出ます。");
-  if (names[0] === names[1]) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
+  if (names[0] === names[1] && !vias.length) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
   const query = new URLSearchParams({ from: names[0], to: names[1] });
+  vias.forEach((name) => query.append("via", name));
+  const waiting = setTimeout(() => { if (mine === request) say("経路を調べています。"); }, 400);
   try {
     const response = await fetch("/api/fares?" + query);
     const data = await response.json();
@@ -225,14 +303,326 @@ async function update(done = false) {
     show(data);
   } catch {
     if (mine === request) say("計算するプログラムにつながりません。止まっていないか確かめてください。", true);
+  } finally {
+    clearTimeout(waiting);
   }
 }
+
+/* 乗る駅、通る駅、降りる駅の並び */
+const journey = () => [tidy($("from").value), ...vias, tidy($("to").value)];
+function setJourney(names, remember = true) {
+  if (remember) past.push(journey());
+  $("from").value = names[0] ?? "";
+  $("to").value = names.length > 1 ? names.at(-1) : "";
+  vias = names.slice(1, -1);
+  update(true);
+}
+function addVia(name) {
+  if (vias.length >= MAX_VIAS) return tell(`通る駅は ${MAX_VIAS} つまでです。`);
+  const [from, to] = [tidy($("from").value), tidy($("to").value)];
+  if ([from, ...vias, to].includes(name)) return tell(`${name}は、もう選んであります。`);
+  // いちばん遠回りにならない所に入れる。
+  const all = [from, ...vias, to];
+  let best = 1, least = Infinity;
+  for (let i = 1; i < all.length; i++) {
+    const more = map.distance(all[i - 1], name) + map.distance(name, all[i]) - map.distance(all[i - 1], all[i]);
+    if (more < least) [best, least] = [i, more];
+  }
+  all.splice(best, 0, name);
+  setJourney(all);
+}
+function pick(name) {
+  const all = journey();
+  if (all.includes(name)) {
+    const rest = all.filter((n) => n && n !== name);
+    // 乗る駅だけが残ったのか、降りる駅だけが残ったのかを保つ。
+    return setJourney(rest.length === 1 && all.at(-1) === rest[0] ? ["", rest[0]] : rest);
+  }
+  if (!all[0]) return setJourney([name, ...all.slice(1)]);
+  if (!all.at(-1)) return setJourney([...all.slice(0, -1), name]);
+  if (document.querySelector("[name=mode]:checked").value === "middle") return addVia(name);
+  if (vias.length >= MAX_VIAS) return tell(`通る駅は ${MAX_VIAS} つまでです。`);
+  setJourney([...all, name]);
+}
+function tell(text) { $("hint").textContent = text; }
+function showVias() {
+  $("vias").replaceChildren(...vias.map((name, i) => {
+    const li = el("li", name, "via"), remove = el("button", "外す");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `${name}を外す`);
+    remove.addEventListener("click", () => setJourney(journey().filter((_, k) => k !== i + 1)));
+    li.append(remove);
+    return li;
+  }));
+  const [from, to] = [$("from").value, $("to").value];
+  tell(!from ? "乗る駅を押してください。" : !to ? "次に、降りる駅を押してください。"
+    : "続けて駅を押すと、そこまで延ばせます。選んだ駅をもう一度押すと外れます。");
+  $("undo").disabled = !past.length;
+  $("clear").disabled = !from && !to && !vias.length;
+}
+
+/* 路線図 */
+const map = (() => {
+  const canvas = $("canvas"), box = $("box"), pen = canvas.getContext("2d"), tip = $("tip");
+  const FONT = '"BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif';
+  let data = { stations: {}, lines: [] }, segments = [], list = [];
+  let view = { x: 0, y: 0, k: 40 }, size = { w: 0, h: 0 };
+  let marks = [], route = [], onRoute = new Set(), hover = null, frame = 0, widths = new Map();
+  const INITIAL = 7;  // 初めに見せる範囲(中心からの、図の上の距離)
+
+  const near = (name) => data.stations[name] ?? Object.entries(data.stations).find(([n]) => n.startsWith(name + "("))?.[1];
+  const redraw = () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); };
+  const at = (s) => [(s.x - view.x) * view.k + size.w / 2, (s.y - view.y) * view.k + size.h / 2];
+  const pairKey = (a, b) => a < b ? a + "|" + b : b + "|" + a;
+
+  function load(drawing) {
+    data = drawing;
+    list = Object.entries(data.stations).map(([name, s]) => ({ name, ...s }));
+    // 同じ2駅の間を通る線は、少しずつずらして並べる。
+    const used = new Map();
+    for (const line of data.lines) {
+      line.stops.slice(1).forEach((b, i) => {
+        const key = pairKey(line.stops[i], b);
+        used.set(key, (used.get(key) ?? 0) + 1);
+      });
+    }
+    const placed = new Map();
+    segments = data.lines.map((line) => ({ line, parts: line.stops.slice(1).map((b, i) => {
+      const a = line.stops[i], key = pairKey(a, b), n = placed.get(key) ?? 0;
+      placed.set(key, n + 1);
+      return { a, b, key, shift: (n - (used.get(key) - 1) / 2) * (a < b ? 1 : -1) };
+    }) }));
+    resize();
+    whole(INITIAL);
+  }
+
+  function whole(reach) {
+    view = { x: 0, y: 0, k: Math.min(size.w, size.h) / 2 / reach };
+    if (!reach) fit(list, 24);
+    redraw();
+  }
+
+  function fit(points, margin = 70) {
+    if (!points.length || !size.w) return;
+    const xs = points.map((s) => s.x), ys = points.map((s) => s.y);
+    const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.min((size.w - margin * 2) / Math.max(r - l, .1), (size.h - margin * 2) / Math.max(b - t, .1));
+    view = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(Math.max(k, 8), 110) };
+    redraw();
+  }
+
+  function stroke(parts, width) {
+    const gap = Math.max(width, 2.5);
+    pen.beginPath();
+    let last = null;
+    for (const { a, b, shift } of parts) {
+      let [x1, y1] = at(data.stations[a]), [x2, y2] = at(data.stations[b]);
+      if (shift) {
+        const d = Math.hypot(x2 - x1, y2 - y1) || 1, dx = -(y2 - y1) / d * shift * gap, dy = (x2 - x1) / d * shift * gap;
+        x1 += dx; x2 += dx; y1 += dy; y2 += dy;
+      }
+      if (last !== a || shift) pen.moveTo(x1, y1);
+      pen.lineTo(x2, y2);
+      last = shift ? null : b;
+    }
+    pen.stroke();
+  }
+
+  function draw() {
+    const ratio = devicePixelRatio || 1;
+    pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+    pen.clearRect(0, 0, size.w, size.h);
+    pen.lineJoin = pen.lineCap = "round";
+    const width = Math.min(Math.max(view.k / 9, 1.6), 5), dim = route.length > 0;
+    if (dim) {  // 選んだ経路を、蛍光ペンのようになぞる
+      pen.strokeStyle = "#f0bf2c";
+      pen.lineWidth = width + 11;
+      for (const stops of route) {
+        pen.beginPath();
+        stops.forEach((name, i) => pen[i ? "lineTo" : "moveTo"](...at(data.stations[name])));
+        pen.stroke();
+      }
+    }
+    const ridden = new Set(route.flatMap((stops) => stops.slice(1).map((b, i) => pairKey(stops[i], b))));
+    for (const bright of dim ? [false, true] : [true]) {
+      pen.globalAlpha = bright ? 1 : .3;
+      for (const { line, parts } of segments) {
+        const chosen = dim ? parts.filter((p) => ridden.has(p.key) === bright) : parts;
+        if (!chosen.length) continue;
+        pen.strokeStyle = line.color;
+        pen.lineWidth = width;
+        stroke(chosen, width);
+        if (line.jr && width > 2) {
+          pen.strokeStyle = "#fff";
+          pen.lineWidth = width - 1.8;
+          pen.lineCap = "butt";
+          pen.setLineDash([width * 1.8, width * 1.8]);
+          stroke(chosen, width);
+          pen.setLineDash([]);
+          pen.lineCap = "round";
+        }
+      }
+    }
+    pen.globalAlpha = 1;
+    const marked = new Map(marks.map((m) => [m.name, m]));
+    const shown = list.filter((s) => {
+      const [x, y] = at(s);
+      s.px = x; s.py = y;
+      return x > -80 && y > -20 && x < size.w + 80 && y < size.h + 20;
+    });
+    const rank = (s) => (marked.has(s.name) ? 100 : 0) + (s === hover ? 50 : 0) + (onRoute.has(s.name) ? 20 : 0) + s.lines;
+    shown.sort((a, b) => rank(b) - rank(a));
+    pen.lineWidth = 1.5;
+    for (const s of [...shown].reverse()) {
+      if (view.k < 22 && s.lines < 2 && !onRoute.has(s.name) && !marked.has(s.name)) continue;
+      const r = Math.min(Math.max(view.k / 14, 1.8), 4.2) + (s.lines > 1 ? 1 : 0);
+      pen.globalAlpha = dim && !onRoute.has(s.name) ? .45 : 1;
+      pen.beginPath();
+      pen.arc(s.px, s.py, r, 0, 7);
+      pen.fillStyle = "#fff"; pen.fill();
+      pen.strokeStyle = "#1c2540"; pen.stroke();
+    }
+    pen.globalAlpha = 1;
+    // 駅名。大事な駅から順に、重ならない所へ置く。
+    const boxes = [];
+    const free = (b) => b[0] > 0 && b[2] < size.w && boxes.every((o) => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
+    pen.textBaseline = "middle";
+    for (const s of shown) {
+      const mark = marked.get(s.name);
+      if (!mark && s !== hover && !onRoute.has(s.name) && view.k < (s.lines > 2 ? 16 : s.lines > 1 ? 26 : 38)) continue;
+      const px = mark ? 16 : 12, text = s.name;
+      pen.font = `${mark || s.lines > 2 ? 700 : 400} ${px}px ${FONT}`;
+      const key = pen.font + text;
+      if (!widths.has(key)) widths.set(key, pen.measureText(text).width);
+      const w = widths.get(key) + (mark ? 14 : 2), h = px + (mark ? 10 : 3), d = mark ? 10 : 7;
+      const spots = [[d, -h / 2], [-d - w, -h / 2], [-w / 2, -d - h], [-w / 2, d]].map(([x, y]) => [s.px + x, s.py + y, s.px + x + w, s.py + y + h]);
+      const spot = spots.find(free) ?? (mark ? spots[0] : null);
+      if (!spot) continue;
+      boxes.push(spot);
+      if (mark) {
+        pen.fillStyle = mark.kind === "via" ? "#fff" : "#3a4b9b";
+        pen.strokeStyle = mark.kind === "via" ? "#f0bf2c" : "#fff";
+        pen.lineWidth = 2;
+        pen.fillRect(spot[0], spot[1], w, h);
+        pen.strokeRect(spot[0], spot[1], w, h);
+        pen.fillStyle = mark.kind === "via" ? "#1c2540" : "#fff";
+        pen.fillText(text, spot[0] + 7, spot[1] + h / 2 + 1);
+      } else {
+        pen.globalAlpha = dim && !onRoute.has(s.name) && s !== hover ? .55 : 1;
+        pen.strokeStyle = "#f4f6fa"; pen.lineWidth = 3;
+        pen.strokeText(text, spot[0] + 1, spot[1] + h / 2);
+        pen.fillStyle = "#1c2540";
+        pen.fillText(text, spot[0] + 1, spot[1] + h / 2);
+        pen.globalAlpha = 1;
+      }
+    }
+  }
+
+  function resize() {
+    const rect = box.getBoundingClientRect(), ratio = devicePixelRatio || 1;
+    size = { w: rect.width, h: rect.height };
+    canvas.width = Math.round(rect.width * ratio);
+    canvas.height = Math.round(rect.height * ratio);
+    redraw();
+  }
+
+  function zoom(rate, x = size.w / 2, y = size.h / 2) {
+    const k = Math.min(Math.max(view.k * rate, 8), 220);
+    view = { x: view.x + (x - size.w / 2) * (1 / view.k - 1 / k), y: view.y + (y - size.h / 2) * (1 / view.k - 1 / k), k };
+    redraw();
+  }
+
+  function hit(x, y, reach) {
+    let best = null, least = reach;
+    for (const s of list) {
+      const [sx, sy] = at(s), d = Math.hypot(sx - x, sy - y);
+      if (d < least) [best, least] = [s, d];
+    }
+    return best;
+  }
+
+  const point = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const fingers = new Map();
+  let moved = 0;
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    if (!fingers.size) moved = 0;
+    fingers.set(e.pointerId, point(e));
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const now = point(e), before = fingers.get(e.pointerId);
+    if (!before) {
+      const s = hit(...now, 16);
+      canvas.classList.toggle("over", !!s);
+      if (s !== hover) { hover = s; redraw(); }
+      tip.hidden = !s;
+      if (s) {
+        tip.replaceChildren(el("b", s.name), el("div", s.kana), el("div", s.companies.join("・")));
+        tip.style.left = Math.min(now[0] + 16, size.w - tip.offsetWidth - 4) + "px";
+        tip.style.top = (now[1] + 20 + tip.offsetHeight > size.h ? now[1] - tip.offsetHeight - 14 : now[1] + 20) + "px";
+      }
+      return;
+    }
+    tip.hidden = true;
+    const others = [...fingers].filter(([id]) => id !== e.pointerId).map(([, p]) => p);
+    if (others.length) {
+      const o = others[0], d = (p) => Math.hypot(p[0] - o[0], p[1] - o[1]);
+      moved = 99;
+      zoom(d(now) / (d(before) || 1), (now[0] + o[0]) / 2, (now[1] + o[1]) / 2);
+    } else {
+      moved += Math.hypot(now[0] - before[0], now[1] - before[1]);
+      if (moved > 6) {
+        view = { ...view, x: view.x - (now[0] - before[0]) / view.k, y: view.y - (now[1] - before[1]) / view.k };
+        redraw();
+      }
+    }
+    fingers.set(e.pointerId, now);
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    fingers.delete(e.pointerId);
+    if (moved <= 6 && !fingers.size) {
+      const s = hit(...point(e), e.pointerType === "touch" ? 26 : 16);
+      if (s) pick(s.name);
+    }
+  });
+  canvas.addEventListener("pointercancel", (e) => fingers.delete(e.pointerId));
+  canvas.addEventListener("pointerleave", () => { hover = null; tip.hidden = true; redraw(); });
+  canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), ...point(e)); }, { passive: false });
+  $("in").addEventListener("click", () => zoom(1.5));
+  $("out").addEventListener("click", () => zoom(1 / 1.5));
+  $("whole").addEventListener("click", () => whole(0));
+  new ResizeObserver(resize).observe(box);
+
+  return {
+    load,
+    mark(from, through, to) {
+      const kinds = [[from, "end"], ...through.map((name) => [name, "via"]), [to, "end"]];
+      marks = kinds.filter(([name]) => name).flatMap(([name, kind]) =>
+        list.filter((s) => s.name === name || s.name.startsWith(name + "(")).map((s) => ({ name: s.name, kind })));
+      redraw();
+    },
+    trace(sections) {
+      route = sections;
+      onRoute = new Set(sections.flat());
+      // 経路が画面からはみ出るときだけ、全体が入るように動かす。
+      const points = [...onRoute].map((name) => data.stations[name]);
+      if (points.some((s) => { const [x, y] = at(s); return x < 20 || y < 20 || x > size.w - 20 || y > size.h - 20; })) fit(points);
+      redraw();
+    },
+    distance(a, b) {
+      const [p, q] = [near(a), near(b)];
+      return p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0;
+    },
+    // 確認用: 駅の画面上の位置
+    where: (name) => at(data.stations[name]),
+  };
+})();
 
 function show({ note, fares }) {
   say("");
   $("place-note").textContent = note;
   $("place-note").hidden = !note;
-  $("choices").replaceChildren(el("legend", fares.length > 1 ? "安い順です。選ぶと、その経路の計算を表示します。" : ""), ...fares.map((fare, i) => {
+  $("choices").replaceChildren(el("legend", fares.length > 1 ? "安い順です。選ぶと、その経路を路線図と計算に表示します。" : ""), ...fares.map((fare, i) => {
     const label = el("label"), radio = el("input");
     Object.assign(radio, { type: "radio", name: "route", checked: i === 0 });
     radio.addEventListener("change", () => detail(fare));
@@ -262,6 +652,7 @@ function detail(fare) {
     stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", walk ? `${s.destination}(歩いて${next.origin}へ)` : s.destination, "at"));
   });
   $("path").replaceChildren(...stops);
+  map.trace(fare.sections.map((s) => s.stops));
   $("steps").replaceChildren(...fare.steps.map((step) => {
     const div = el("div");
     div.append(el("dt", step.article), el("dd", step.text));
@@ -271,17 +662,21 @@ function detail(fare) {
 
 $("form").addEventListener("submit", (e) => e.preventDefault());
 $("swap").addEventListener("click", () => {
-  [$("from").value, $("to").value] = [$("to").value, $("from").value];
-  update();
+  setJourney([...journey()].reverse());
 });
 setUp($("from"));
 setUp($("to"));
-fetch("/api/stations").then((r) => r.json()).then((data) => {
+setUp($("via"), (name) => { $("via").value = ""; addVia(name); });
+$("undo").addEventListener("click", () => { if (past.length) setJourney(past.pop(), false); });
+$("clear").addEventListener("click", () => setJourney([]));
+Promise.all(["/api/stations", "/api/map"].map((url) => fetch(url).then((r) => r.json()))).then(([data, drawing]) => {
   stations = data;
-  kana = new Map(data.map((s) => [s.name, s.kana]));
+  kana = new Map([...Object.entries(drawing.stations).map(([name, s]) => [name, s.kana]), ...data.map((s) => [s.name, s.kana])]);
+  map.load(drawing);
   const query = new URLSearchParams(location.search);
   $("from").value = query.get("from") ?? "";
   $("to").value = query.get("to") ?? "";
+  vias = query.getAll("via").map(tidy).filter((name) => kana.has(name)).slice(0, MAX_VIAS);
   update(true);
 }).catch(() => say("計算するプログラムにつながりません。止まっていないか確かめてください。", true));
 </script>
