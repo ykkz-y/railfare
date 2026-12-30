@@ -4,15 +4,19 @@ import unittest
 from decimal import Decimal
 
 from railfare import station_fare, station_fares, tables
-from railfare.lines import Section
+from railfare.lines import LINES, Section
 from railfare.routes import (
     CENTRAL_TOKYO,
     LINE,
     REPLACED_LINES,
     YAMANOTE,
+    by_operating_km,
     cheapest_candidates,
     is_fare_route,
+    length,
+    search_all,
     shortest_in,
+    to_route,
     tokyo_adjustment,
 )
 from railfare.fare import route_fare
@@ -126,6 +130,22 @@ class TokyoYamanote(unittest.TestCase):
         self.assertEqual(station_fare("赤羽", "高崎").yen, 1790)
         # 東京〜新町は 94.5 km なので、池袋から 22.6 + 64.2 = 86.8 → 87 km で計算する
         self.assertEqual(station_fare("池袋", "新町").yen, 1600)
+
+    def test_utsunomiya_and_joban(self):
+        # 東京〜宇都宮 109.5 → 110 km。上野からは 105.9 km だが、東京駅から計算する
+        self.assertEqual(station_fare("上野", "宇都宮").yen, 2090)
+        # 東京〜石橋は 95.4 km なので、上野から 91.8 → 92 km で計算する
+        self.assertEqual(station_fare("上野", "石橋").yen, 1790)
+        # 東京〜友部は 5.8 + 98.8 = 104.6 km。日暮里からは 98.8 km だが、東京駅から計算する
+        self.assertEqual(station_fare("日暮里", "友部").yen, 2090)
+
+    def test_article_86_is_not_needed(self):
+        """第86条: 東京駅や横浜駅から 200 km を超える駅はない。"""
+        names = {name for line in LINES for name in line.stations}
+        for center in ("東京", "横浜"):
+            for name in names - {center}:
+                shortest = search_all(center, by_operating_km)[name]
+                self.assertLessEqual(length(to_route(shortest)), 200, (center, name))
 
     def test_adjustment(self):
         line = route(
