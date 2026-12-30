@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import lines, metro
+from . import lines, metro, toei
 from .companies import company_fares, place_note
 from .fare import Fare
 
@@ -19,7 +19,11 @@ DEFAULT_PORT = 8460
 
 def stations() -> list[dict]:
     found: dict[str, dict] = {}
-    for company, company_lines in (("JR", lines.LINES), ("東京メトロ", metro.LINES)):
+    for company, company_lines in (
+        ("JR", lines.LINES),
+        ("東京メトロ", metro.LINES),
+        ("都営", toei.LINES),
+    ):
         for line in company_lines:
             for name, kana in line.kana.items():
                 station = found.setdefault(name, {"name": name, "kana": kana, "companies": []})
@@ -33,6 +37,8 @@ def as_dict(fare: Fare) -> dict:
         "company": fare.company,
         "rulebook": fare.rulebook,
         "child_rule": fare.child_rule,
+        "student_note": fare.student_note,
+        "route_note": fare.route_note,
         "adult": fare.yen,
         "child": fare.child_yen,
         "student": fare.student_yen,

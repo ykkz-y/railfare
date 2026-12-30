@@ -4,18 +4,12 @@
 駅間の距離は data/tokyo-metro-distances.csv から読み込む。
 """
 
-import csv
-import heapq
 from dataclasses import dataclass
 from decimal import Decimal
-from functools import cache
 from pathlib import Path
 
-from .fare import Fare, Step, round_up_km, station_name
-from .lines import Line, Section
-from .routes import Route
-
-DISTANCES_CSV = Path(__file__).parent.parent / "data" / "tokyo-metro-distances.csv"
+from .fare import Fare, Step, round_up_km
+from .subway import Network, half_rounded_up, via
 
 # 第13条第1項ただし書: 営業キロ程のかわりに使う運賃計算キロ程。どの線に乗っても同じ。
 CALCULATED_KM = {
@@ -63,11 +57,16 @@ class MetroFare(Fare):
     company = "東京メトロ"
     rulebook = "東京メトロ 旅客営業規程"
     child_rule = "第47条: 大人の半額、10円未満切り上げ"
+    student_note = "東京メトロの片道きっぷに、学割はありません。"
+    route_note = (
+        "運賃の計算に使う、最も短い経路です。どの経路で行っても運賃は変わりません(第45条)。"
+        "改札を出る乗り換えには、時間などの制限があります。"
+    )
 
     @property
     def child_yen(self) -> int:
         """第47条: 小児の運賃。大人の運賃を折半し、10円未満を切り上げる(JRは切り捨て)。"""
-        return -(-self.yen // 20) * 10
+        return half_rounded_up(self.yen)
 
     @property
     def student_yen(self) -> None:
@@ -75,92 +74,21 @@ class MetroFare(Fare):
         return None
 
 
-def load_lines() -> tuple[Line, ...]:
-    rows: dict[str, list[dict[str, str]]] = {}
-    with DISTANCES_CSV.open(encoding="utf-8", newline="") as file:
-        for row in csv.DictReader(file):
-            rows.setdefault(row["line"], []).append(row)
-    lines = []
-    for name, stops in rows.items():
-        distances = {row["station"]: Decimal(row["km"]) for row in stops}
-        calculated = {stops[0]["station"]: Decimal(0)}
-        for (a, start), (b, end) in zip(list(distances.items()), list(distances.items())[1:]):
-            calculated[b] = calculated[a] + CALCULATED_KM.get(frozenset((a, b)), end - start)
-        kana = {row["station"]: row["kana"] for row in stops}
-        lines.append(Line(name, distances, converted=calculated, kana=kana))
-    return tuple(lines)
-
-
-LINES = load_lines()
-LINE = {line.name: line for line in LINES}
-STATIONS = {station for line in LINES for station in line.stations}
-
-
-@cache
-def neighbors(station: str) -> tuple[Section, ...]:
-    """隣の駅までの区間。"""
-    found = []
-    for line in LINES:
-        names = list(line.stations)
-        if station in names:
-            i = names.index(station)
-            found += [Section(line, station, names[j]) for j in (i - 1, i + 1) if 0 <= j < len(names)]
-    return tuple(found)
-
-
-def linked(station: str) -> list[str]:
-    return [b if station == a else a for a, b in LINKED_STATIONS if station in (a, b)]
-
-
-def shortest_route(origin: str, destination: str) -> Route:
-    """第45条第1項: 最も短い経路。同じ距離なら乗り換えの少ない経路。"""
-    start = (Decimal(0), 0, origin, "")
-    queue: list[tuple] = [(*start, ())]
-    done = set()
-    while queue:
-        km, rides, station, line, route = heapq.heappop(queue)
-        if station == destination:
-            return tuple(Section(LINE[name], a, b) for name, a, b in route)
-        if (station, line) in done:
-            continue
-        done.add((station, line))
-        for other in linked(station):
-            heapq.heappush(queue, (km, rides, other, "", route))
-        for section in neighbors(station):
-            name, to = section.line.name, section.destination
-            if name == line:
-                ridden, more = (*route[:-1], (name, route[-1][1], to)), 0
-            else:
-                ridden, more = (*route, (name, station, to)), 1
-            heapq.heappush(queue, (km + section.calculated, rides + more, to, name, ridden))
-    raise ValueError(f"経路がありません: {origin}から{destination}")
-
-
-def via(route: Route) -> str:
-    """経路の呼び名。乗り換える駅で表す。"""
-    if len(route) == 1:
-        return f"{route[0].line.name}のみ"
-    changes = [
-        a.destination if a.destination == b.origin else f"{a.destination}({b.origin})"
-        for a, b in zip(route, route[1:])
-    ]
-    return "・".join(changes) + "経由"
+NETWORK = Network(
+    "東京メトロ",
+    Path(__file__).parent.parent / "data" / "tokyo-metro-distances.csv",
+    LINKED_STATIONS,
+    CALCULATED_KM,
+)
+LINES = NETWORK.lines
+STATIONS = NETWORK.stations
+linked = NETWORK.linked
 
 
 def station_fare(origin: str, destination: str) -> MetroFare:
     """2つの駅の間の大人普通旅客運賃(きっぷ、鉄道駅バリアフリー料金を含む)。"""
-    origin, destination = station_name(origin), station_name(destination)
-    for station in (origin, destination):
-        if station not in STATIONS:
-            raise ValueError(f"東京メトロの駅ではありません: {station}")
-    if origin == destination:
-        raise ValueError(f"発駅と着駅が同じです: {origin}")
-    if destination in linked(origin):
-        raise ValueError(
-            f"{origin}と{destination}は歩いて乗り換える駅どうしなので、運賃の決まりがありません"
-        )
-
-    route = shortest_route(origin, destination)
+    origin, destination = NETWORK.check(origin, destination)
+    route = NETWORK.shortest_route(origin, destination)
     steps = []
     for section in route:
         text = f"{section.line.name} {section.origin} → {section.destination}"

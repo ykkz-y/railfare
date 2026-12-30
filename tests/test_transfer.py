@@ -6,7 +6,7 @@ from railfare import company_fares, station_fare
 from railfare.lines import LINES
 from railfare.metro import STATIONS
 from railfare.metro import station_fare as metro_fare
-from railfare.transfer import CONNECTIONS, DISCOUNTS, station_fares
+from railfare.transfer import DISCOUNTS, JR_METRO, JR_TOEI, METRO_TOEI, station_fares
 
 JR_STATIONS = {station for line in LINES for station in line.stations}
 
@@ -52,9 +52,9 @@ class Transfers(unittest.TestCase):
         self.assertFalse(other.special)
 
     def test_connections(self):
-        self.assertIn(("原宿", "明治神宮前"), CONNECTIONS)
-        self.assertNotIn(("入谷", "入谷"), CONNECTIONS)
-        for jr, metro in CONNECTIONS:
+        self.assertIn(("原宿", "明治神宮前"), JR_METRO)
+        self.assertNotIn(("入谷", "入谷"), JR_METRO)
+        for jr, metro in JR_METRO:
             self.assertIn(jr, JR_STATIONS)
             self.assertIn(metro, STATIONS)
 

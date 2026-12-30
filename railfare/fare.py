@@ -33,6 +33,16 @@ class Fare:
     company: ClassVar[str] = "JR東日本"
     rulebook: ClassVar[str] = "旅客営業規則"
     child_rule: ClassVar[str] = "第74条第1項: 大人の半額、10円未満切り捨て"
+    route_note: ClassVar[str] = (
+        "すべて東京近郊区間の中なので、JR東日本のどの経路のきっぷでも、"
+        "JR東日本のほかの経路に乗れます(第157条第2項)。"
+    )
+
+    @property
+    def student_note(self) -> str:
+        if self.student_yen:
+            return "学割は大人の2割引で、学校の割引証が要ります(第28条・第92条)。"
+        return "学割は、100 km を超える区間だけで使えます(第28条)。"
 
     @property
     def child_yen(self) -> int:
