@@ -9,26 +9,29 @@ JR東日本と都営地下鉄の普通の連絡きっぷはない(東京都地�
 扱わない経路:
 - JR→東京メトロ→JR。通しのきっぷでは前後のJRの距離をつないで計算する(旅客連絡運輸規則
   第43条)が、そのきっぷを売っている区間の公式の資料が見つかっていない。
-- JRのほかの会社に2回乗る経路(東京メトロ→都営地下鉄→東京メトロ など)。その会社だけに乗る
-  運賃より安くならない(tests/test_two_transfers.py で確かめている)。
+- JR のほかの同じ会社に2回乗る経路(東京メトロ→都営地下鉄→東京メトロ など)。その会社だけに乗る
+  運賃より安くならない(tests/test_two_transfers.py で確かめている)。ただし TWICE の組は安くなる
+  ことがあるので入れる。
 """
 
 from dataclasses import dataclass
 
-from . import keikyu, metro, toei, tokyu
+from . import keisei, metro, seibu, toei
 from .fare import Step
-from .transfer import KINDS, LABELS, Jr, TransferFare, can_connect, stop_name, through
+from .transfer import (
+    COMPANIES,
+    KINDS,
+    LABELS,
+    NAMES,
+    Jr,
+    TransferFare,
+    can_connect,
+    stop_name,
+    through,
+)
 
 Leg = tuple[object, str, str]  # 会社, 乗る駅, 降りる駅
 
-COMPANIES = (Jr, metro, toei, tokyu, keikyu)
-NAMES = {
-    Jr: "JR東日本",
-    metro: "東京メトロ",
-    toei: "都営地下鉄",
-    tokyu: "東急電鉄",
-    keikyu: "京急電鉄",
-}
 LINKS = {(first, second): connections for _, first, second, connections in KINDS}
 
 
@@ -36,13 +39,22 @@ def linked_companies(x, y) -> bool:
     return (x, y) in LINKS or (y, x) in LINKS
 
 
+# (2回乗る会社, 間の会社)。池袋線と新宿線の都心側どうしや、多摩川線、京成の松戸線と本線の間など。
+TWICE = {
+    *((Jr, y) for y in COMPANIES if y not in (Jr, metro)),
+    (seibu, Jr),
+    (seibu, metro),
+    (seibu, toei),
+    (keisei, Jr),
+}
+
 # 会社の順番。間の会社は、前後の会社と乗り継げる。
 ORDERS = tuple(
     (x, y, z)
     for x in COMPANIES
     for y in COMPANIES
     for z in COMPANIES
-    if linked_companies(x, y) and linked_companies(y, z) and (x != z or (x is Jr and y is not metro))
+    if linked_companies(x, y) and linked_companies(y, z) and (x != z or (x, y) in TWICE)
 )
 
 
@@ -131,7 +143,7 @@ def company_name(companies: list) -> str:
 
 
 def note(companies: list, i: int | None) -> str:
-    if tokyu in companies or keikyu in companies:
+    if not {Jr, metro, toei}.issuperset(companies):
         text = (
             "きっぷを分けて買うときの額です。"
             "3つの区間を1枚で乗れるきっぷがあるかは、調べていません。"

@@ -1,12 +1,13 @@
-"""JR東日本、東京メトロ、都営地下鉄、東急電鉄、京急電鉄と、会社間の乗り継ぎの運賃を、まとめて調べる。"""
+"""扱っているすべての会社と、会社間の乗り継ぎの運賃を、まとめて調べる。"""
 
-from . import fare, keikyu, metro, routes, toei, tokyu, transfer, two_transfers
+from . import fare, routes, transfer, two_transfers
 from .fare import Fare, station_name
 
 # 名前は同じでも、会社によって場所が違う駅。
 DIFFERENT_PLACES = {
     "入谷": "入谷は、JR東日本(相模線)と東京メトロ(日比谷線)で場所が違う、別の駅です。",
     "小川町": "小川町は、JR東日本(八高線)と都営地下鉄(新宿線)で場所が違う、別の駅です。",
+    "大和": "大和は、JR東日本(水戸線)と小田急電鉄・相模鉄道で場所が違う、別の駅です。",
 }
 
 MAX_TRANSFERS = 3
@@ -21,14 +22,14 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
     """
     pair = [station_name(origin), station_name(destination)]
     for station in pair:
-        if not any(station in c.STATIONS for c in (transfer.Jr, metro, toei, tokyu, keikyu)):
+        if not any(station in c.STATIONS for c in transfer.COMPANIES):
             raise ValueError(f"扱っていない駅です: {station}")
     fares: list[Fare] = []
     if transfer.Jr.STATIONS.issuperset(pair):
         fares += fare.station_fares(*pair)
     refused = None
-    for company in (metro, toei, tokyu, keikyu):
-        if company.STATIONS.issuperset(pair):
+    for company in transfer.COMPANIES[1:]:
+        if company.STATIONS.issuperset(pair) and company.NETWORK.connected(*pair):
             try:
                 fares.append(company.station_fare(*pair))
             except ValueError as error:

@@ -9,9 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import keikyu, lines, metro, toei, tokyu
+from . import lines, metro
 from .companies import company_fares, place_note
 from .fare import Fare
+from .transfer import COMPANIES, LABELS, Jr
 
 PAGE = Path(__file__).with_name("page.html")
 DEFAULT_PORT = 8460
@@ -19,13 +20,9 @@ DEFAULT_PORT = 8460
 
 def stations() -> list[dict]:
     found: dict[str, dict] = {}
-    for company, company_lines in (
-        ("JR", lines.LINES),
-        ("東京メトロ", metro.LINES),
-        ("都営", toei.LINES),
-        ("東急", tokyu.LINES),
-        ("京急", keikyu.LINES),
-    ):
+    for module in COMPANIES:
+        company = "東京メトロ" if module is metro else LABELS[module]
+        company_lines = lines.LINES if module is Jr else module.LINES
         for line in company_lines:
             for name, kana in line.kana.items():
                 station = found.setdefault(name, {"name": name, "kana": kana, "companies": []})

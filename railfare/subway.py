@@ -1,4 +1,4 @@
-"""距離が最も短い経路で運賃が決まる地下鉄の、駅と経路。東京メトロと都営地下鉄で使う。"""
+"""距離が最も短い経路で運賃が決まる会社の、駅と経路。JR東日本のほかの会社で使う。"""
 
 import csv
 import heapq
@@ -6,7 +6,7 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 
-from .fare import station_name
+from .fare import Step, round_up_km, station_name
 from .lines import Line, Section
 from .routes import Route
 
@@ -56,9 +56,14 @@ class Network:
 
     def shortest_route(self, origin: str, destination: str) -> Route:
         """最も短い経路。同じ距離なら乗り換えの少ない経路。"""
-        return tuple(
-            Section(self._line[name], a, b) for name, a, b in self._shortest_from(origin)[destination]
-        )
+        found = self._shortest_from(origin)
+        if destination not in found:
+            raise ValueError(f"{self.company}の線路だけでは、つながっていません: {origin}〜{destination}")
+        return tuple(Section(self._line[name], a, b) for name, a, b in found[destination])
+
+    def connected(self, origin: str, destination: str) -> bool:
+        """その会社の線路だけで行けるか。"""
+        return destination in self._shortest_from(origin)
 
     @cache
     def _shortest_from(self, origin: str) -> dict[str, tuple[tuple[str, str, str], ...]]:
@@ -114,3 +119,24 @@ def via(route: Route) -> str:
 def half_rounded_up(yen: int) -> int:
     """半額にして、10円未満を切り上げる。"""
     return -(-yen // 20) * 10
+
+
+def distance_steps(route: Route, article: str, total_article: str) -> tuple[Decimal, list[Step]]:
+    """営業キロを足す計算。(合計, 計算の段階)"""
+    steps = [
+        Step(article, f"{s.line.name} {s.origin} → {s.destination} 営業キロ {s.distance} km")
+        for s in route
+    ]
+    length = sum((section.distance for section in route), Decimal(0))
+    if len(route) > 1:
+        steps.append(Step(total_article, f"{via(route)}で通算した営業キロ {length} km"))
+    return length, steps
+
+
+def table_fare(
+    fares: tuple[tuple[int, int], ...], length: Decimal, article: str, name: str = ""
+) -> tuple[int, list[Step]]:
+    """「何キロメートルまで」の表で決まる運賃。(運賃, 計算の段階)"""
+    km = round_up_km(length)
+    yen = next(yen for longest, yen in fares if km <= longest)
+    return yen, [Step("第8条", f"{length} km → {km} km"), Step(article, f"{name}{km} km の運賃 {yen} 円")]

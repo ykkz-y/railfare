@@ -2,10 +2,11 @@
 
 import unittest
 
-from railfare import company_fares, keikyu, metro, station_fare, toei, tokyu
+from railfare import company_fares, metro, seibu, station_fare, toei, tokyu
 from railfare.transfer import SUBWAY_DISCOUNT, Jr, TransferFare
 from railfare.two_transfers import (
     COMPANIES,
+    TWICE,
     TwoTransferFare,
     linked_companies,
     links,
@@ -70,9 +71,9 @@ class TwoTransfers(unittest.TestCase):
 
     def test_same_company_twice_is_never_cheaper(self):
         """JR以外の同じ会社に2回乗る経路を調べない理由。その会社だけに乗るより安くならない。"""
-        for company in (metro, toei, tokyu, keikyu):
+        for company in COMPANIES[1:]:
             for middle in COMPANIES:
-                if linked_companies(company, middle):
+                if linked_companies(company, middle) and (company, middle) not in TWICE:
                     with self.subTest(company=company, middle=middle):
                         self.assertGreater(self.smallest_gap(company, middle), 0)
 
@@ -107,6 +108,16 @@ class TwoTransfers(unittest.TestCase):
                     ]
         # 乗り継げる駅が1つしかない2社では、行って戻る経路がない。
         return min(gaps, default=9999)
+
+    def test_same_company_twice(self):
+        """西武の池袋線と新宿線の都心側は、所沢を回るよりJRをはさむほうが安い。"""
+        self.assertEqual(seibu.station_fare("椎名町", "下落合").yen, 630)
+        fare = self.fare("椎名町", "下落合", "池袋、高田馬場で乗り継ぎ")
+        self.assertEqual((fare.yen, fare.company), (170 + 160 + 170 - 10, "西武鉄道・JR東日本・西武鉄道"))
+        self.assertEqual(company_fares("椎名町", "下落合")[0].yen, fare.yen)
+        # 多摩川線は、西武のほかの線とつながっていない。
+        found = company_fares("所沢", "是政")
+        self.assertIn("西武鉄道・JR東日本・西武鉄道", {f.company for f in found})
 
     def test_tokyu(self):
         """東急を含む経路。連絡きっぷの割引は、続けて乗る2社の1か所だけに使う。"""

@@ -1,12 +1,26 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
-JR東日本、東京メトロ、都営地下鉄、東急電鉄、京急電鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
+COMPANIES にある会社のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
+小田急・京王・西武・京成・相鉄の乗り継ぎ駅と割引の表は private_links.py にある。
 """
 
 from dataclasses import dataclass
 from functools import cache
 
-from . import fare, keikyu, metro, routes, toei, tokyu
+from . import (
+    fare,
+    keikyu,
+    keio,
+    keisei,
+    metro,
+    odakyu,
+    private_links,
+    routes,
+    seibu,
+    sotetsu,
+    toei,
+    tokyu,
+)
 from .fare import Fare, Step
 from .subway import half_rounded_up
 
@@ -24,7 +38,45 @@ class Jr:
         return []
 
 
-LABELS = {Jr: "JR", metro: "メトロ", toei: "都営", tokyu: "東急", keikyu: "京急"}
+# 会社の順番。乗り継ぎの会社名は、乗る向きによらずこの順に並べる。
+COMPANIES = (Jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu)
+LABELS = {
+    Jr: "JR",
+    metro: "メトロ",
+    toei: "都営",
+    tokyu: "東急",
+    keikyu: "京急",
+    odakyu: "小田急",
+    keio: "京王",
+    seibu: "西武",
+    keisei: "京成",
+    sotetsu: "相鉄",
+}
+NAMES = {
+    Jr: "JR東日本",
+    metro: "東京メトロ",
+    toei: "都営地下鉄",
+    tokyu: "東急電鉄",
+    keikyu: "京急電鉄",
+    odakyu: "小田急電鉄",
+    keio: "京王電鉄",
+    seibu: "西武鉄道",
+    keisei: "京成電鉄",
+    sotetsu: "相模鉄道",
+}
+# 会社の記号(private_links.py で使う)。
+KEYS = {
+    "jr": Jr,
+    "metro": metro,
+    "toei": toei,
+    "tokyu": tokyu,
+    "keikyu": keikyu,
+    "odakyu": odakyu,
+    "keio": keio,
+    "seibu": seibu,
+    "keisei": keisei,
+    "sotetsu": sotetsu,
+}
 
 # ---- 乗り継げる駅 ----
 
@@ -285,12 +337,31 @@ class TokyuKeikyuFare(TransferFare):
     route_note = MetroTokyuFare.route_note
 
 
+def private_fare(first, second) -> type[TransferFare]:
+    """private_links.py にある2社の、運賃の種類。"""
+    rounding = "。JRは10円未満切り捨て、ほかの会社は切り上げ" if first is Jr else "、10円未満切り上げ"
+    has_discount = (first, second) in DISCOUNT_TABLES
+    return type(
+        "PrivateFare",
+        (TransferFare,),
+        {
+            "company": f"{NAMES[first]}と{NAMES[second]}",
+            "rulebook": "それぞれの会社の規則",
+            "child_rule": f"会社ごとに大人の半額{rounding}",
+            "route_note": MetroTokyuFare.route_note if has_discount else JrTokyuFare.route_note,
+        },
+    )
+
+
 # ---- 計算 ----
 
 
 def rides(company, end: str, stop: str) -> bool:
     """end と stop の間で、その会社の列車に乗るか。"""
-    return end != stop and end not in company.linked(stop)
+    if end == stop or end in company.linked(stop):
+        return False
+    network = getattr(company, "NETWORK", None)
+    return network is None or network.connected(end, stop)
 
 
 def can_connect(first, second, a: str, a_stop: str, b_stop: str, b: str) -> bool:
@@ -354,6 +425,7 @@ DISCOUNT_TABLES = {
     (Jr, keikyu): ("京急 第94条の2", JR_KEIKYU_DISCOUNTS),
     (toei, keikyu): ("京急 第94条の2", TOEI_KEIKYU_DISCOUNTS),
     (tokyu, keikyu): ("京急 第94条の2", TOKYU_KEIKYU_DISCOUNTS),
+    **{(KEYS[a], KEYS[b]): table for (a, b), table in private_links.DISCOUNTS.items()},
 }
 
 SUM_ARTICLES = {
@@ -402,6 +474,10 @@ KINDS = (
     (JrKeikyuFare, Jr, keikyu, JR_KEIKYU),
     (ToeiKeikyuFare, toei, keikyu, TOEI_KEIKYU),
     (TokyuKeikyuFare, tokyu, keikyu, TOKYU_KEIKYU),
+    *(
+        (private_fare(KEYS[a], KEYS[b]), KEYS[a], KEYS[b], connections)
+        for (a, b), connections in private_links.CONNECTIONS.items()
+    ),
 )
 
 
