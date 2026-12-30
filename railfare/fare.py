@@ -25,6 +25,7 @@ class Step:
 class Fare:
     yen: int
     steps: tuple[Step, ...]
+    via: str = ""  # 「大宮経由」など。駅名から計算したときだけ入る
 
 
 # ---- 運賃 ----
@@ -84,8 +85,24 @@ def mixed_fare(trunk: Distance, local: Distance) -> Fare:
 
 
 def station_fare(origin: str, destination: str) -> Fare:
-    """駅名から大人普通旅客運賃を求める。扱う駅は lines.LINES を参照。"""
-    route = lines.find_route(origin, destination)
+    """駅名から大人普通旅客運賃を求める。経路が複数あれば、いちばん安いものを返す。"""
+    return station_fares(origin, destination)[0]
+
+
+def station_fares(origin: str, destination: str) -> list[Fare]:
+    """経路ごとの大人普通旅客運賃を、安い順(同額なら短い順)に求める。
+
+    扱う駅はすべて東京近郊区間(第156条第2号イ)にあり、どの経路のきっぷでも
+    ほかの経路に乗れる(第157条第2項)ので、安い経路のきっぷを買えばよい。
+    """
+    routes = sorted(
+        lines.find_routes(origin, destination), key=lambda route: sum(s.distance for s in route)
+    )
+    return sorted((route_fare(route) for route in routes), key=lambda fare: fare.yen)
+
+
+def route_fare(route: tuple[lines.Section, ...]) -> Fare:
+    """第67条: 1つの経路の大人普通旅客運賃を求める。"""
     steps = [
         Step("第14条第2項", f"{s.line.name} {s.origin} → {s.destination} 営業キロ {s.distance} km")
         for s in route
@@ -93,9 +110,11 @@ def station_fare(origin: str, destination: str) -> Fare:
     trunk = sum((s.distance for s in route if not s.line.is_local), Decimal(0))
     local = sum((s.distance for s in route if s.line.is_local), Decimal(0))
     if len(route) > 1:
-        via = "・".join(section.destination for section in route[:-1])
         steps.append(
-            Step("第67条・第68条第1項第1号", f"{via}経由で通算した営業キロ {trunk + local} km")
+            Step(
+                "第67条・第68条第1項第1号",
+                f"{lines.via(route)}で通算した営業キロ {trunk + local} km",
+            )
         )
     if not local:
         fare = adult_fare(trunk)
@@ -103,7 +122,7 @@ def station_fare(origin: str, destination: str) -> Fare:
         fare = local_fare(local)
     else:
         fare = mixed_fare(trunk, local)
-    return Fare(fare.yen, (*steps, *fare.steps))
+    return Fare(fare.yen, (*steps, *fare.steps), lines.via(route))
 
 
 # ---- 運賃の部品 ----

@@ -1,11 +1,11 @@
 """使い方:
-  python3 -m railfare 川越 熊谷   駅名から計算する(川越線、高崎線の大宮〜神保原、八高線の金子〜丹荘)
-  python3 -m railfare 16.1        営業キロから計算する(幹線だけに乗る場合)
+  python3 -m railfare 川越 南浦和   駅名から計算する(使える駅は README を参照)
+  python3 -m railfare 16.1          営業キロから計算する(幹線だけに乗る場合)
 """
 
 import sys
 
-from .fare import adult_fare, station_fare
+from .fare import adult_fare, station_fares
 
 
 def main() -> int:
@@ -14,12 +14,17 @@ def main() -> int:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        fare = adult_fare(args[0]) if len(args) == 1 else station_fare(*args)
+        fares = [adult_fare(args[0])] if len(args) == 1 else station_fares(*args)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
+    fare, *others = fares
     for step in fare.steps:
         print(f"{step.article}: {step.text}")
+    if others:
+        print(f"第157条第2項: 近郊区間なので安い経路を選べる({fare.via})")
+        for other in others:
+            print(f"  ほかの経路: {other.via} {other.yen} 円")
     print(f"大人普通旅客運賃: {fare.yen} 円")
     return 0
 

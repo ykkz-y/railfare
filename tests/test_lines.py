@@ -2,8 +2,16 @@ import unittest
 from decimal import Decimal
 from itertools import pairwise
 
-from railfare import station_fare
-from railfare.lines import KAWAGOE, LINES, TAKASAKI, find_route
+from railfare import station_fare, station_fares
+from railfare.lines import (
+    KAWAGOE,
+    KEIHIN_TOHOKU,
+    LINES,
+    MUSASHINO,
+    SAIKYO,
+    TAKASAKI,
+    find_routes,
+)
 
 
 class SourceData(unittest.TestCase):
@@ -19,13 +27,17 @@ class SourceData(unittest.TestCase):
     def test_takasaki(self):
         self.check_gaps(TAKASAKI, "4.0 4.2 1.7 1.9 4.6 3.6 4.3 3.0 2.3 4.8 6.6 4.8 4.3 5.6 4.0")
 
+    def test_omiya_loop(self):
+        self.check_gaps(KEIHIN_TOHOKU, "1.7 1.8 1.6 1.1 1.6")
+        self.check_gaps(SAIKYO, "1.2 1.7 1.6 1.1 1.8")
+        self.check_gaps(MUSASHINO, "1.9")
 
-class FindRoute(unittest.TestCase):
+
+class FindRoutes(unittest.TestCase):
     def route(self, origin, destination):
-        return [
-            (s.line.name, s.origin, s.destination, str(s.distance))
-            for s in find_route(origin, destination)
-        ]
+        """経路が1つだけのとき、その区間を返す。"""
+        (route,) = find_routes(origin, destination)
+        return [(s.line.name, s.origin, s.destination, str(s.distance)) for s in route]
 
     def test_same_line(self):
         self.assertEqual(self.route("高麗川", "川越"), [("川越線", "高麗川", "川越", "14.5")])
@@ -44,7 +56,23 @@ class FindRoute(unittest.TestCase):
     def test_rejects_unknown_or_same_station(self):
         for pair in (("大宮", "東京"), ("東京", "大宮"), ("大宮", "大宮")):
             with self.subTest(pair=pair), self.assertRaises(ValueError):
-                find_route(*pair)
+                find_routes(*pair)
+
+    def test_two_routes_around_the_loop(self):
+        routes = find_routes("川越", "南浦和")
+        self.assertEqual(
+            {tuple(s.line.name for s in route): str(sum(s.distance for s in route)) for route in routes},
+            {
+                ("川越線", "京浜東北線"): "23.9",
+                ("川越線", "埼京線", "武蔵野線"): "25.4",
+            },
+        )
+
+    def test_no_route_passes_a_station_twice(self):
+        for a in KEIHIN_TOHOKU.stations:
+            for b in SAIKYO.stations:
+                if a != b:
+                    self.assertEqual(len(find_routes(a, b)), 2, (a, b))
 
 
 class StationFare(unittest.TestCase):
@@ -88,12 +116,33 @@ class StationFare(unittest.TestCase):
         self.check({("西大宮", "上尾"): 260})
 
     def test_fare_is_same_in_both_directions(self):
-        """川越線はどの路線ともつながる。高崎線と八高線の組は経路がないので除く。"""
-        for line in LINES:
-            names = set(KAWAGOE.stations) | set(line.stations)
-            for a in names:
-                for b in names - {a}:
-                    self.assertEqual(station_fare(a, b).yen, station_fare(b, a).yen)
+        names = {name for line in LINES for name in line.stations}
+        for a in names:
+            for b in names - {a}:
+                try:
+                    fare = station_fare(a, b).yen
+                except ValueError:  # 高崎線と八高線の組
+                    with self.assertRaises(ValueError):
+                        station_fare(b, a)
+                else:
+                    self.assertEqual(fare, station_fare(b, a).yen)
+
+    def test_cheapest_route_comes_first(self):
+        """第67条の経路ごとの運賃を比べる。"""
+        cases = {
+            # 23.9 → 24 km / 25.4 → 26 km (28 km: 474.88 → 480、税 48 → 50)
+            ("川越", "南浦和"): [("大宮経由", 440), ("大宮・武蔵浦和経由", 530)],
+            # 7.4 → 8 km / 7.8 + 1.9 = 9.7 → 10 km。同額なら短い方が先
+            ("大宮", "武蔵浦和"): [("埼京線のみ", 210), ("南浦和経由", 210)],
+            # 1.2 + 1.9 + 1.7 = 4.8 → 5 km / 6.2 + 6.1 = 12.3 → 13 km
+            ("中浦和", "浦和"): [("武蔵浦和・南浦和経由", 200), ("大宮経由", 260)],
+            # 4.5 + 1.9 = 6.4 → 7 km / 2.9 + 7.8 = 10.7 → 11 km
+            ("与野本町", "南浦和"): [("武蔵浦和経由", 210), ("大宮経由", 260)],
+        }
+        for pair, expected in cases.items():
+            with self.subTest(pair=pair):
+                self.assertEqual([(f.via, f.yen) for f in station_fares(*pair)], expected)
+                self.assertEqual(station_fare(*pair).yen, expected[0][1])
 
     def test_steps_show_sections_and_total(self):
         self.assertEqual(

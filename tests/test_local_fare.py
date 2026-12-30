@@ -9,7 +9,7 @@ from itertools import pairwise
 
 from railfare import station_fare, tables
 from railfare.fare import converted_km, local_fare, mixed_fare
-from railfare.lines import HACHIKO, find_route
+from railfare.lines import HACHIKO, find_routes
 
 
 class Tables(unittest.TestCase):
@@ -100,7 +100,7 @@ class StationFare(unittest.TestCase):
     def test_takasaki_line_is_not_connected(self):
         """倉賀野の資料が未入手なので、遠回りの大宮経由で答えずに断る。"""
         with self.assertRaises(ValueError):
-            find_route("児玉", "本庄")
+            find_routes("児玉", "本庄")
 
     def test_steps_cite_articles(self):
         articles = [step.article for step in station_fare("大宮", "明覚").steps]

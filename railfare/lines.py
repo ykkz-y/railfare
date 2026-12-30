@@ -29,28 +29,65 @@ class Section:
         return abs(stations[self.destination] - stations[self.origin])
 
 
-def find_route(origin: str, destination: str) -> tuple[Section, ...]:
-    """発駅から着駅までの経路を求める。乗り換えは1回まで。"""
+def find_routes(origin: str, destination: str) -> list[tuple[Section, ...]]:
+    """発駅から着駅まで、同じ駅を2度通らない経路をすべて求める。"""
     for station in (origin, destination):
         if not any(station in line.stations for line in LINES):
             raise ValueError(f"扱っていない駅です: {station}")
     if origin == destination:
         raise ValueError(f"発駅と着駅が同じです: {origin}")
 
-    for line in LINES:
-        if origin in line.stations and destination in line.stations:
-            return (Section(line, origin, destination),)
+    routes = []
 
-    for first in LINES:
-        for second in LINES:
-            if origin in first.stations and destination in second.stations:
-                for junction in first.stations:
-                    if junction in second.stations:
-                        return (
-                            Section(first, origin, junction),
-                            Section(second, junction, destination),
-                        )
-    raise ValueError(f"乗り換え1回までの経路が見つかりません: {origin} → {destination}")
+    def walk(station: str, visited: tuple[str, ...], sections: tuple[Section, ...]) -> None:
+        if station == destination:
+            routes.append(sections)
+            return
+        for line, following in neighbors(station):
+            if following not in visited:
+                walk(following, (*visited, following), extend(sections, line, station, following))
+
+    walk(origin, (origin,), ())
+    routes = [route for route in routes if not is_missing_shortcut(route)]
+    if not routes:
+        raise ValueError(f"駅の資料がそろっていないため計算できません: {origin} → {destination}")
+    return routes
+
+
+def via(route: tuple[Section, ...]) -> str:
+    """経路の呼び名。乗り換える駅で表す。"""
+    if len(route) == 1:
+        return f"{route[0].line.name}のみ"
+    return "・".join(section.destination for section in route[:-1]) + "経由"
+
+
+def neighbors(station: str) -> list[tuple[Line, str]]:
+    """隣の駅と、そこまでの路線。"""
+    result = []
+    for line in LINES:
+        names = list(line.stations)
+        if station in line.stations:
+            i = names.index(station)
+            result += [(line, names[k]) for k in (i - 1, i + 1) if 0 <= k < len(names)]
+    return result
+
+
+def extend(
+    sections: tuple[Section, ...], line: Line, station: str, following: str
+) -> tuple[Section, ...]:
+    """1駅進む。同じ路線に乗り続けるなら、最後の区間を延ばす。"""
+    if sections and sections[-1].line is line:
+        return (*sections[:-1], Section(line, sections[-1].origin, following))
+    return (*sections, Section(line, station, following))
+
+
+def is_missing_shortcut(route: tuple[Section, ...]) -> bool:
+    """高崎線と八高線の両方を通る経路か。
+
+    実際には倉賀野でつながるが、駅の資料が未入手。遠回りの大宮経由だけで答えないように除く。
+    """
+    used = [section.line for section in route]
+    return TAKASAKI in used and HACHIKO in used
 
 
 # 川越線。規則の別表第1号(地方交通線)に載っていないので幹線。
@@ -117,4 +154,38 @@ HACHIKO = Line(
     is_local=True,
 )
 
-LINES = (KAWAGOE, TAKASAKI, HACHIKO)
+# 以下の3つは、大宮・南浦和・武蔵浦和を結ぶ輪の部分だけ。どれも幹線。
+# 輪の外の駅を足すと、赤羽経由など、ここにない近道が抜けてしまう。
+KEIHIN_TOHOKU = Line(
+    "京浜東北線",
+    {
+        "南浦和": Decimal("22.5"),
+        "浦和": Decimal("24.2"),
+        "北浦和": Decimal("26.0"),
+        "与野": Decimal("27.6"),
+        "さいたま新都心": Decimal("28.7"),
+        "大宮": Decimal("30.3"),
+    },
+)
+
+SAIKYO = Line(
+    "埼京線",
+    {
+        "武蔵浦和": Decimal("20.9"),
+        "中浦和": Decimal("22.1"),
+        "南与野": Decimal("23.8"),
+        "与野本町": Decimal("25.4"),
+        "北与野": Decimal("26.5"),
+        "大宮": Decimal("28.3"),
+    },
+)
+
+MUSASHINO = Line(
+    "武蔵野線",
+    {
+        "武蔵浦和": Decimal("29.8"),
+        "南浦和": Decimal("31.7"),
+    },
+)
+
+LINES = (KAWAGOE, TAKASAKI, HACHIKO, KEIHIN_TOHOKU, SAIKYO, MUSASHINO)
