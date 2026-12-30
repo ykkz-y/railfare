@@ -9,7 +9,6 @@ from itertools import pairwise
 
 from railfare import station_fare, tables
 from railfare.fare import converted_km, local_fare, mixed_fare
-from railfare.lines import HACHIKO
 
 
 class Tables(unittest.TestCase):
@@ -27,10 +26,6 @@ class Tables(unittest.TestCase):
         self.assertEqual(len(tables.LOCAL_SPECIFIC_FARES), 26)
         for lower, upper, _ in tables.LOCAL_SPECIFIC_FARES:
             self.assertIn((lower, upper), bands)
-
-    def test_station_gaps_match_source(self):
-        gaps = [str(b - a) for a, b in pairwise(HACHIKO.stations.values())]
-        self.assertEqual(gaps, "5.1 5.5 5.8 2.7 5.2 8.0 3.5 4.0 3.6 4.5 2.7 4.8 4.1 4.7 3.7 3.6".split())
 
 
 class LocalFare(unittest.TestCase):

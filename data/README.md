@@ -2,7 +2,7 @@
 
 ## kippu-navi-distances.csv
 
-JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。**まだプログラムからは読み込んでいません。**
+JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[lines.py](../railfare/lines.py) が、扱う路線の分だけを読み込みます。
 
 - 配布元: [きっぷナビ データの見方・出典](https://kippu-navi.com/data/guide)([CSV](https://kippu-navi.com/data/downloads/distances.csv))
 - 元の資料: JR時刻表 2025年10月号(配布元の説明による。現物とは照合していない)

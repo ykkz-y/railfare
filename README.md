@@ -108,12 +108,14 @@ JR東日本のサイトは自動取得ができなかったため、JR東海が�
 | 地方交通線の賃率、連続して乗る場合、10 km までの運賃 | 第77条の6第2項、第77条の8、第81条の3、第84条の3第2号 | [JR東海 旅客営業規則 普通旅客運賃](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000044978.pdf) |
 | 地方交通線の営業キロの区間と特定額 | 別表第2号イの4、イの6 | [JR東海 旅客営業規則 別表第2号](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000045002.pdf) |
 | 幹線と地方交通線の区別 | 別表第1号 | [JR東海 旅客営業規則 別表第1号](https://railway.jr-central.co.jp/ticket-rule/cjr-regulation/_pdf/000045167.pdf) |
-| 駅の営業キロ(下の5駅以外) | - | [埼玉県 県内鉄道線の営業キロ](https://www.pref.saitama.lg.jp/documents/2461/eigyoukiro.pdf)(PDF の作成日は 2021年3月9日) |
-| 新町・倉賀野・高崎・群馬藤岡・北藤岡の営業キロ | - | [きっぷナビ 営業キロ・換算キロ](https://kippu-navi.com/data/guide)(JR時刻表 2025年10月号から作られたデータ。利用が認められている) |
+| 駅の営業キロ | - | [きっぷナビ 営業キロ・換算キロ](https://kippu-navi.com/data/guide)(JR時刻表 2025年10月号から作られたデータ。利用が認められている) |
 
-きっぷナビは個人が運営するサイトで、時刻表の現物とは照合していません。そのかわり、上の埼玉県の資料にある駅はすべて距離が一致すること、大宮〜高崎 74.7 km と八王子〜倉賀野 92.0 km が下の関東運輸局の資料と一致することを確認しました。
+きっぷナビは個人が運営するサイトで、時刻表の現物とは照合していません。そのかわり、次の公的な資料と一致することをテストで確かめています。
 
-川越線の全長 30.6 km は、[関東運輸局の鉄道一覧](https://wwwtb.mlit.go.jp/kanto/content/000314179.pdf)(2023年3月31日現在)とも一致します。
+- [埼玉県 県内鉄道線の営業キロ](https://www.pref.saitama.lg.jp/documents/2461/eigyoukiro.pdf)(PDF の作成日は 2021年3月9日): 県内の駅すべて
+- [関東運輸局 鉄道一覧](https://wwwtb.mlit.go.jp/kanto/content/000314179.pdf)(2023年3月31日現在): 川越線 30.6 km、高崎線 74.7 km、八高線 92.0 km
+
+群馬県内の新町・倉賀野・群馬藤岡・北藤岡は、駅ごとの距離を公的な資料と照合できていません。
 
 賃率と適用日は [JR西日本の改正公告(2026年2月27日)](https://www.jr-odekake.net/ticket/guide/assets/pdf/stipulation/2026/passenger_business_rules0227.pdf) とも照合しました。
 

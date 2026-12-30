@@ -1,10 +1,12 @@
 """路線ごとの駅と、起点からの営業キロ。
 
-数値を変えるときは、必ず公的な資料の原文から写すこと。出典は README を参照。
+営業キロは data/ の CSV から読み込む。出典は data/README.md を参照。
 """
 
+import csv
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -80,109 +82,52 @@ def extend(
     return (*sections, Section(line, station, following))
 
 
-# 川越線。規則の別表第1号(地方交通線)に載っていないので幹線。
-KAWAGOE = Line(
-    "川越線",
-    {
-        "大宮": Decimal("0.0"),
-        "日進": Decimal("3.7"),
-        "西大宮": Decimal("6.3"),
-        "指扇": Decimal("7.7"),
-        "南古谷": Decimal("12.4"),
-        "川越": Decimal("16.1"),
-        "西川越": Decimal("18.7"),
-        "的場": Decimal("20.9"),
-        "笠幡": Decimal("23.8"),
-        "武蔵高萩": Decimal("27.0"),
-        "高麗川": Decimal("30.6"),
-    },
-)
+# ---- 駅の営業キロのデータ ----
 
-# 高崎線。別表第1号に載っていないので幹線。神保原より先は出典が違う(README を参照)。
-TAKASAKI = Line(
-    "高崎線",
-    {
-        "大宮": Decimal("0.0"),
-        "宮原": Decimal("4.0"),
-        "上尾": Decimal("8.2"),
-        "北上尾": Decimal("9.9"),
-        "桶川": Decimal("11.8"),
-        "北本": Decimal("16.4"),
-        "鴻巣": Decimal("20.0"),
-        "北鴻巣": Decimal("24.3"),
-        "吹上": Decimal("27.3"),
-        "行田": Decimal("29.6"),
-        "熊谷": Decimal("34.4"),
-        "籠原": Decimal("41.0"),
-        "深谷": Decimal("45.8"),
-        "岡部": Decimal("50.1"),
-        "本庄": Decimal("55.7"),
-        "神保原": Decimal("59.7"),
-        "新町": Decimal("64.2"),
-        "倉賀野": Decimal("70.3"),
-        "高崎": Decimal("74.7"),
-    },
-)
+DISTANCES_CSV = Path(__file__).parent.parent / "data" / "kippu-navi-distances.csv"
 
-# 八高線。別表第1号に載っている地方交通線。営業キロは八王子から。
-# 丹荘より先は出典が違う(README を参照)。
-# 金子より八王子側は、拝島経由などの近道が抜けてしまうため入れていない。
-HACHIKO = Line(
-    "八高線",
-    {
-        "金子": Decimal("20.5"),
-        "東飯能": Decimal("25.6"),
-        "高麗川": Decimal("31.1"),
-        "毛呂": Decimal("36.9"),
-        "越生": Decimal("39.6"),
-        "明覚": Decimal("44.8"),
-        "小川町": Decimal("52.8"),
-        "竹沢": Decimal("56.3"),
-        "折原": Decimal("60.3"),
-        "寄居": Decimal("63.9"),
-        "用土": Decimal("68.4"),
-        "松久": Decimal("71.1"),
-        "児玉": Decimal("75.9"),
-        "丹荘": Decimal("80.0"),
-        "群馬藤岡": Decimal("84.7"),
-        "北藤岡": Decimal("88.4"),
-        "倉賀野": Decimal("92.0"),
-    },
-    is_local=True,
-)
+# データでは、同じ名前の駅を区別するために印が付いている。
+STATION_NAMES = {"（川）日進": "日進"}
 
-# 以下の3つは、大宮・南浦和・武蔵浦和を結ぶ輪の部分だけ。どれも幹線。
-# 輪の外の駅を足すと、赤羽経由など、ここにない近道が抜けてしまう。
-KEIHIN_TOHOKU = Line(
-    "京浜東北線",
-    {
-        "南浦和": Decimal("22.5"),
-        "浦和": Decimal("24.2"),
-        "北浦和": Decimal("26.0"),
-        "与野": Decimal("27.6"),
-        "さいたま新都心": Decimal("28.7"),
-        "大宮": Decimal("30.3"),
-    },
-)
 
-SAIKYO = Line(
-    "埼京線",
-    {
-        "武蔵浦和": Decimal("20.9"),
-        "中浦和": Decimal("22.1"),
-        "南与野": Decimal("23.8"),
-        "与野本町": Decimal("25.4"),
-        "北与野": Decimal("26.5"),
-        "大宮": Decimal("28.3"),
-    },
-)
+def read_distances() -> dict[str, list[dict[str, str]]]:
+    """データの路線名 → 駅の行(路線の順)。"""
+    rows: dict[str, list[dict[str, str]]] = {}
+    with DISTANCES_CSV.open(encoding="utf-8-sig", newline="") as file:
+        for row in csv.DictReader(file):
+            rows.setdefault(row["lineName"], []).append(row)
+    return rows
 
-MUSASHINO = Line(
-    "武蔵野線",
-    {
-        "武蔵浦和": Decimal("29.8"),
-        "南浦和": Decimal("31.7"),
-    },
-)
+
+def load_line(name: str, data_name: str, first: str, last: str) -> Line:
+    """データの路線から first〜last の区間を取り出す。name は表示に使う通称。"""
+    rows = DISTANCES[data_name]
+    names = [STATION_NAMES.get(row["station"], row["station"]) for row in rows]
+    section = slice(names.index(first), names.index(last) + 1)
+    kinds = {row["classification"] for row in rows[section]}
+    if kinds not in ({"幹線"}, {"地方交通線"}):
+        raise ValueError(f"{name}の幹線・地方交通線の区別を決められません: {kinds}")
+    stations = {
+        station: Decimal(row["eigyoDeciKm"]).scaleb(-1)  # データの単位は 0.1 km
+        for station, row in zip(names[section], rows[section])
+    }
+    return Line(name, stations, is_local=kinds == {"地方交通線"})
+
+
+DISTANCES = read_distances()
+
+# ---- 扱う路線 ----
+# 路線を足すときは、ここにない近道が抜けないかを確かめる。抜けると高い運賃を答えてしまう。
+
+KAWAGOE = load_line("川越線", "川越線", "大宮", "高麗川")
+TAKASAKI = load_line("高崎線", "高崎線", "大宮", "高崎")
+
+# 金子より八王子側は、拝島経由などの近道が抜けるため入れていない。
+HACHIKO = load_line("八高線", "八高線", "金子", "倉賀野")
+
+# 大宮・南浦和・武蔵浦和を結ぶ輪の部分だけ。輪の外は、赤羽経由などの近道が抜ける。
+KEIHIN_TOHOKU = load_line("京浜東北線", "東北本線", "南浦和", "大宮")
+SAIKYO = load_line("埼京線", "東北本線４", "武蔵浦和", "大宮")
+MUSASHINO = load_line("武蔵野線", "武蔵野線", "武蔵浦和", "南浦和")
 
 LINES = (KAWAGOE, TAKASAKI, HACHIKO, KEIHIN_TOHOKU, SAIKYO, MUSASHINO)

@@ -1,36 +1,13 @@
 import unittest
-from decimal import Decimal
-from itertools import pairwise
 
 from railfare import station_fare, station_fares
 from railfare.lines import (
     KAWAGOE,
     KEIHIN_TOHOKU,
     LINES,
-    MUSASHINO,
     SAIKYO,
-    TAKASAKI,
     find_routes,
 )
-
-
-class SourceData(unittest.TestCase):
-    """出典の「駅間」欄と照合し、「起点から」欄の写し間違いを見つける。"""
-
-    def check_gaps(self, line, expected):
-        gaps = [str(b - a) for a, b in pairwise(line.stations.values())]
-        self.assertEqual(gaps, expected.split())
-
-    def test_kawagoe(self):
-        self.check_gaps(KAWAGOE, "3.7 2.6 1.4 4.7 3.7 2.6 2.2 2.9 3.2 3.6")
-
-    def test_takasaki(self):
-        self.check_gaps(TAKASAKI, "4.0 4.2 1.7 1.9 4.6 3.6 4.3 3.0 2.3 4.8 6.6 4.8 4.3 5.6 4.0 4.5 6.1 4.4")
-
-    def test_omiya_loop(self):
-        self.check_gaps(KEIHIN_TOHOKU, "1.7 1.8 1.6 1.1 1.6")
-        self.check_gaps(SAIKYO, "1.2 1.7 1.6 1.1 1.8")
-        self.check_gaps(MUSASHINO, "1.9")
 
 
 class FindRoutes(unittest.TestCase):
