@@ -15,23 +15,34 @@ JR東日本と都営地下鉄の普通の連絡きっぷはない(東京都地�
 
 from dataclasses import dataclass
 
-from . import metro, toei, tokyu
+from . import keikyu, metro, toei, tokyu
 from .fare import Step
 from .transfer import KINDS, LABELS, Jr, TransferFare, can_connect, stop_name, through
 
 Leg = tuple[object, str, str]  # 会社, 乗る駅, 降りる駅
 
-COMPANIES = (Jr, metro, toei, tokyu)
-NAMES = {Jr: "JR東日本", metro: "東京メトロ", toei: "都営地下鉄", tokyu: "東急電鉄"}
+COMPANIES = (Jr, metro, toei, tokyu, keikyu)
+NAMES = {
+    Jr: "JR東日本",
+    metro: "東京メトロ",
+    toei: "都営地下鉄",
+    tokyu: "東急電鉄",
+    keikyu: "京急電鉄",
+}
 LINKS = {(first, second): connections for _, first, second, connections in KINDS}
 
-# 会社の順番。間の会社は、前後の会社と違う。
+
+def linked_companies(x, y) -> bool:
+    return (x, y) in LINKS or (y, x) in LINKS
+
+
+# 会社の順番。間の会社は、前後の会社と乗り継げる。
 ORDERS = tuple(
     (x, y, z)
     for x in COMPANIES
     for y in COMPANIES
     for z in COMPANIES
-    if y not in (x, z) and (x != z or (x is Jr and y is not metro))
+    if linked_companies(x, y) and linked_companies(y, z) and (x != z or (x is Jr and y is not metro))
 )
 
 
@@ -120,7 +131,7 @@ def company_name(companies: list) -> str:
 
 
 def note(companies: list, i: int | None) -> str:
-    if tokyu in companies:
+    if tokyu in companies or keikyu in companies:
         text = (
             "きっぷを分けて買うときの額です。"
             "3つの区間を1枚で乗れるきっぷがあるかは、調べていません。"

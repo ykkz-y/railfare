@@ -1,6 +1,6 @@
-"""JR東日本、東京メトロ、都営地下鉄、東急電鉄と、会社間の乗り継ぎの運賃を、まとめて調べる。"""
+"""JR東日本、東京メトロ、都営地下鉄、東急電鉄、京急電鉄と、会社間の乗り継ぎの運賃を、まとめて調べる。"""
 
-from . import fare, metro, routes, toei, tokyu, transfer, two_transfers
+from . import fare, keikyu, metro, routes, toei, tokyu, transfer, two_transfers
 from .fare import Fare, station_name
 
 # 名前は同じでも、会社によって場所が違う駅。
@@ -21,13 +21,13 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
     """
     pair = [station_name(origin), station_name(destination)]
     for station in pair:
-        if not any(station in c.STATIONS for c in (transfer.Jr, metro, toei, tokyu)):
+        if not any(station in c.STATIONS for c in (transfer.Jr, metro, toei, tokyu, keikyu)):
             raise ValueError(f"扱っていない駅です: {station}")
     fares: list[Fare] = []
     if transfer.Jr.STATIONS.issuperset(pair):
         fares += fare.station_fares(*pair)
     refused = None
-    for company in (metro, toei, tokyu):
+    for company in (metro, toei, tokyu, keikyu):
         if company.STATIONS.issuperset(pair):
             try:
                 fares.append(company.station_fare(*pair))

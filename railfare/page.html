@@ -139,7 +139,7 @@ const el = (tag, text, name) => {
   return node;
 };
 const yen = (n) => n.toLocaleString("ja-JP") + " 円";
-const tidy = (s) => s.trim().replaceAll("ヶ", "ケ");
+const tidy = (s) => s.trim().normalize("NFKC").replaceAll("ヶ", "ケ");
 const hiragana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 let stations = [], kana = new Map(), request = 0;
 

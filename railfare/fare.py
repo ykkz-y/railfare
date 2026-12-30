@@ -3,6 +3,7 @@
 金額の誤差を避けるため、途中の計算はすべて銭単位の整数で行う。
 """
 
+import unicodedata
 from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import ClassVar
@@ -157,8 +158,8 @@ def station_fares(origin: str, destination: str, others: int = 2) -> list[Fare]:
 
 
 def station_name(name: str) -> str:
-    """データの表記に合わせる(市ヶ谷 → 市ケ谷)。"""
-    return name.replace("ヶ", "ケ")
+    """データの表記に合わせる(市ヶ谷 → 市ケ谷、羽田空港第３ → 羽田空港第3)。"""
+    return unicodedata.normalize("NFKC", name).replace("ヶ", "ケ")
 
 
 def compare(candidates: list[routes.Route]) -> list[Fare]:

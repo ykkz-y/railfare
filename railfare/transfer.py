@@ -1,12 +1,12 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
-JR東日本、東京メトロ、都営地下鉄、東急電鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
+JR東日本、東京メトロ、都営地下鉄、東急電鉄、京急電鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
 """
 
 from dataclasses import dataclass
 from functools import cache
 
-from . import fare, metro, routes, toei, tokyu
+from . import fare, keikyu, metro, routes, toei, tokyu
 from .fare import Fare, Step
 from .subway import half_rounded_up
 
@@ -24,7 +24,7 @@ class Jr:
         return []
 
 
-LABELS = {Jr: "JR", metro: "メトロ", toei: "都営", tokyu: "東急"}
+LABELS = {Jr: "JR", metro: "メトロ", toei: "都営", tokyu: "東急", keikyu: "京急"}
 
 # ---- 乗り継げる駅 ----
 
@@ -109,6 +109,21 @@ JR_TOKYU: Connections = (
 METRO_TOKYU: Connections = tuple((s, s) for s in sorted(metro.STATIONS & tokyu.STATIONS))
 TOEI_TOKYU: Connections = tuple((s, s) for s in sorted(toei.STATIONS & tokyu.STATIONS))
 
+# 京急電鉄との乗り継ぎ。鉄道営業のご案内(2026年11月21日現在)の路線図で、
+# 乗り換えの線が書かれている駅。JRの八丁畷は、まだ扱っていない線にある。
+JR_KEIKYU: Connections = (
+    ("品川", "品川"),
+    ("川崎", "京急川崎"),
+    ("鶴見", "京急鶴見"),
+    ("東神奈川", "京急東神奈川"),
+    ("横浜", "横浜"),
+    ("新杉田", "杉田"),
+    ("逗子", "逗子・葉山"),
+    ("久里浜", "京急久里浜"),
+)
+TOEI_KEIKYU: Connections = (("泉岳寺", "泉岳寺"),)
+TOKYU_KEIKYU: Connections = (("横浜", "横浜"),)
+
 # ---- 割引と特例 ----
 
 # 営業のご案内 13: 乗継割引(東京メトロの駅, 接続駅, JRの駅, 大人の割引額)。小児はどれも 10 円。
@@ -143,6 +158,28 @@ AYASE_NISHI_NIPPORI_FARE = 180
 
 # 東京都地下高速電車連絡運輸規程 第4条第2項第1号: 東京メトロと都営地下鉄の割引額。
 SUBWAY_DISCOUNT = 70
+
+# 京急電鉄との乗継割引(相手の会社の駅, 接続駅, 京急の駅, 大人の割引額)。小児はどれも 10 円。
+# 京急 旅客営業規則 第32条の2・第94条の2。八丁畷で乗り継ぐJRの区間は扱っていない。
+KEIKYU_YOKOHAMA_ENDS = {"子安", "神奈川新町", "京急東神奈川", "神奈川", "戸部", "日ノ出町"}
+JR_KEIKYU_DISCOUNTS = (
+    (
+        {"高輪ゲートウェイ", "田町", "大崎", "五反田", "大井町"},
+        "品川",
+        {"泉岳寺", "北品川", "新馬場", "青物横丁", "鮫洲"},
+        10,
+    ),
+    ({"東神奈川", "桜木町", "関内", "保土ケ谷"}, "横浜", KEIKYU_YOKOHAMA_ENDS, 10),
+)
+TOEI_KEIKYU_DISCOUNTS = (
+    (
+        {"三田", "大門", "高輪台", "五反田", "芝公園", "白金高輪"},
+        "泉岳寺",
+        {"品川", "北品川", "新馬場"},
+        20,
+    ),
+)
+TOKYU_KEIKYU_DISCOUNTS = (({"白楽", "東白楽", "反町"}, "横浜", KEIKYU_YOKOHAMA_ENDS, 20),)
 
 
 @dataclass(frozen=True)
@@ -224,6 +261,30 @@ class ToeiTokyuFare(TransferFare):
     route_note = MetroTokyuFare.route_note
 
 
+@dataclass(frozen=True)
+class JrKeikyuFare(TransferFare):
+    company = "JR東日本と京急電鉄"
+    rulebook = "両社の旅客営業規則"
+    child_rule = "会社ごとに大人の半額。JRは10円未満切り捨て、京急は切り上げ"
+    route_note = MetroTokyuFare.route_note
+
+
+@dataclass(frozen=True)
+class ToeiKeikyuFare(TransferFare):
+    company = "都営地下鉄と京急電鉄"
+    rulebook = "東京都地下高速電車旅客営業規程と、京急電鉄 旅客営業規則"
+    child_rule = "会社ごとに大人の半額、10円未満切り上げ"
+    route_note = MetroTokyuFare.route_note
+
+
+@dataclass(frozen=True)
+class TokyuKeikyuFare(TransferFare):
+    company = "東急電鉄と京急電鉄"
+    rulebook = "東急電鉄の公式サイトと、京急電鉄 旅客営業規則"
+    child_rule = "会社ごとに大人の半額、10円未満切り上げ"
+    route_note = MetroTokyuFare.route_note
+
+
 # ---- 計算 ----
 
 
@@ -290,6 +351,9 @@ DISCOUNT_TABLES = {
     ),
     (metro, tokyu): ("営業のご案内 13", METRO_TOKYU_DISCOUNTS),
     (toei, tokyu): ("連絡運輸規程 第4条第3項", TOEI_TOKYU_DISCOUNTS),
+    (Jr, keikyu): ("京急 第94条の2", JR_KEIKYU_DISCOUNTS),
+    (toei, keikyu): ("京急 第94条の2", TOEI_KEIKYU_DISCOUNTS),
+    (tokyu, keikyu): ("京急 第94条の2", TOKYU_KEIKYU_DISCOUNTS),
 }
 
 SUM_ARTICLES = {
@@ -335,6 +399,9 @@ KINDS = (
     (JrTokyuFare, Jr, tokyu, JR_TOKYU),
     (MetroTokyuFare, metro, tokyu, METRO_TOKYU),
     (ToeiTokyuFare, toei, tokyu, TOEI_TOKYU),
+    (JrKeikyuFare, Jr, keikyu, JR_KEIKYU),
+    (ToeiKeikyuFare, toei, keikyu, TOEI_KEIKYU),
+    (TokyuKeikyuFare, tokyu, keikyu, TOKYU_KEIKYU),
 )
 
 

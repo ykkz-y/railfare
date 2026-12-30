@@ -2,9 +2,15 @@
 
 import unittest
 
-from railfare import company_fares, metro, station_fare, toei, tokyu
+from railfare import company_fares, keikyu, metro, station_fare, toei, tokyu
 from railfare.transfer import SUBWAY_DISCOUNT, Jr, TransferFare
-from railfare.two_transfers import COMPANIES, TwoTransferFare, links, station_fares
+from railfare.two_transfers import (
+    COMPANIES,
+    TwoTransferFare,
+    linked_companies,
+    links,
+    station_fares,
+)
 
 
 class TwoTransfers(unittest.TestCase):
@@ -64,17 +70,19 @@ class TwoTransfers(unittest.TestCase):
 
     def test_same_company_twice_is_never_cheaper(self):
         """JR以外の同じ会社に2回乗る経路を調べない理由。その会社だけに乗るより安くならない。"""
-        for company in (metro, toei, tokyu):
+        for company in (metro, toei, tokyu, keikyu):
             for middle in COMPANIES:
-                if middle is not company:
+                if linked_companies(company, middle):
                     with self.subTest(company=company, middle=middle):
                         self.assertGreater(self.smallest_gap(company, middle), 0)
 
     def smallest_gap(self, company, middle):
         """割引をいちばん大きく見ても残る、1社だけの運賃との差の最小。"""
-        saving = {frozenset((metro, toei)): SUBWAY_DISCOUNT, frozenset((metro, Jr)): 30}.get(
-            frozenset((company, middle)), 0 if middle is Jr else 20
-        )
+        saving = {
+            frozenset((metro, toei)): SUBWAY_DISCOUNT,
+            frozenset((metro, Jr)): 30,
+            frozenset((tokyu, Jr)): 0,
+        }.get(frozenset((company, middle)), 20)
 
         def rides(one, a, b):
             return a != b and b not in one.linked(a)
@@ -97,7 +105,8 @@ class TwoTransfers(unittest.TestCase):
                         for y, total in reach.items()
                         if rides(company, y, b)
                     ]
-        return min(gaps)
+        # 乗り継げる駅が1つしかない2社では、行って戻る経路がない。
+        return min(gaps, default=9999)
 
     def test_tokyu(self):
         """東急を含む経路。連絡きっぷの割引は、続けて乗る2社の1か所だけに使う。"""
