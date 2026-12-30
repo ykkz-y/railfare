@@ -1,12 +1,12 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
-JR東日本、東京メトロ、都営地下鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
+JR東日本、東京メトロ、都営地下鉄、東急電鉄のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cache
 
-from . import fare, metro, routes, toei
+from . import fare, metro, routes, toei, tokyu
 from .fare import Fare, Step
 from .subway import half_rounded_up
 
@@ -14,7 +14,7 @@ Connections = tuple[tuple[str, str], ...]
 
 
 class Jr:
-    """東京メトロ・都営地下鉄のモジュールと同じ形で、JR東日本を扱う。"""
+    """東京メトロなどのモジュールと同じ形で、JR東日本を扱う。"""
 
     STATIONS = {station for line in routes.LINES for station in line.stations}
     station_fare = staticmethod(cache(fare.station_fare))
@@ -24,7 +24,7 @@ class Jr:
         return []
 
 
-LABELS = {Jr: "JR", metro: "メトロ", toei: "都営"}
+LABELS = {Jr: "JR", metro: "メトロ", toei: "都営", tokyu: "東急"}
 
 # ---- 乗り継げる駅 ----
 
@@ -101,6 +101,14 @@ METRO_TOEI: Connections = (
     ("東新宿", "東新宿"),
 )
 
+# 東急電鉄との乗り継ぎ。同じ名前の駅と、旅客連絡運輸規則別表にある武蔵溝ノ口・溝の口。
+JR_TOKYU: Connections = (
+    *((station, station) for station in sorted(Jr.STATIONS & tokyu.STATIONS)),
+    ("武蔵溝ノ口", "溝の口"),
+)
+METRO_TOKYU: Connections = tuple((s, s) for s in sorted(metro.STATIONS & tokyu.STATIONS))
+TOEI_TOKYU: Connections = tuple((s, s) for s in sorted(toei.STATIONS & tokyu.STATIONS))
+
 # ---- 割引と特例 ----
 
 # 営業のご案内 13: 乗継割引(東京メトロの駅, 接続駅, JRの駅, 大人の割引額)。小児はどれも 10 円。
@@ -112,6 +120,23 @@ DISCOUNTS = (
     ({"北綾瀬"}, "綾瀬", {"亀有"}, 10),
 )
 CHILD_DISCOUNT = 10
+
+# 東急電鉄との乗継割引(地下鉄の駅, 接続駅, 東急の駅, 大人の割引額)。小児はどれも 10 円。
+# 東京メトロは営業のご案内 13。
+METRO_TOKYU_DISCOUNTS = (
+    (
+        {"表参道", "外苑前", "青山一丁目", "代々木公園", "明治神宮前", "乃木坂", "北参道"},
+        "渋谷",
+        {"池尻大橋", "三軒茶屋", "代官山", "中目黒"},
+        20,
+    ),
+    ({"恵比寿", "広尾"}, "中目黒", {"渋谷", "代官山", "祐天寺", "学芸大学"}, 20),
+    ({"白金台", "白金高輪"}, "目黒", {"不動前", "武蔵小山", "西小山"}, 20),
+)
+# 都営地下鉄は連絡運輸規程 第4条第3項・第4項。両社とも大人 10 円、小児 5 円引き。
+TOEI_TOKYU_DISCOUNTS = (
+    ({"白金台", "白金高輪"}, "目黒", {"不動前", "武蔵小山", "西小山"}, 20),
+)
 
 # 営業のご案内 12-2: 綾瀬から西日暮里でJRに乗り継ぐときの、東京メトロの運賃。
 AYASE_NISHI_NIPPORI_FARE = 180
@@ -172,6 +197,33 @@ class MetroToeiFare(TransferFare):
     )
 
 
+@dataclass(frozen=True)
+class JrTokyuFare(TransferFare):
+    company = "JR東日本と東急電鉄"
+    rulebook = "旅客営業規則と、東急電鉄の公式サイト"
+    child_rule = "会社ごとに大人の半額。JRは10円未満切り捨て、東急は切り上げ"
+    route_note = "2つの会社の運賃を足した額です。乗り継ぎは1回だけの経路から選んでいます。"
+
+
+@dataclass(frozen=True)
+class MetroTokyuFare(TransferFare):
+    company = "東京メトロと東急電鉄"
+    rulebook = "東京メトロ 旅客営業規程と、東急電鉄の公式サイト"
+    child_rule = "会社ごとに大人の半額、10円未満切り上げ"
+    route_note = (
+        "2つの会社の運賃を足した額です。乗り継ぎは1回だけの経路から選んでいます。"
+        "割引は、2つの会社を通しで乗れる連絡きっぷを使うときの額です。"
+    )
+
+
+@dataclass(frozen=True)
+class ToeiTokyuFare(TransferFare):
+    company = "都営地下鉄と東急電鉄"
+    rulebook = "東京都地下高速電車旅客営業規程と、東急電鉄の公式サイト"
+    child_rule = "会社ごとに大人の半額、10円未満切り上げ"
+    route_note = MetroTokyuFare.route_note
+
+
 # ---- 計算 ----
 
 
@@ -200,20 +252,51 @@ def stop_name(leaving: str, boarding: str) -> str:
     return leaving if leaving == boarding else f"{leaving}({boarding})"
 
 
-def add_up(first, second, a_fare: Fare, b_fare: Fare, forward: bool) -> tuple[int, list[Step]]:
-    """両社の運賃の合計と、そこまでの計算。乗る順に並べる。"""
-    parts = [(LABELS[first], a_fare), (LABELS[second], b_fare)]
-    if not forward:
-        parts.reverse()
-    steps = [
-        Step(f"{label} {step.article}", step.text) for label, part in parts for step in part.steps
-    ]
-    yen = a_fare.yen + b_fare.yen
-    article = (
-        "連絡運輸規程 第4条第2項" if (first, second) == (metro, toei) else "旅客連絡運輸規則 第48条"
-    )
-    amounts = " + ".join(f"{label} {part.yen} 円" for label, part in parts)
-    return yen, [*steps, Step(article, f"両社の運賃を足す {amounts} = {yen} 円")]
+def through(
+    first, second, a: str, a_stop: str, b_stop: str, b: str
+) -> tuple[int, int, list[Step], bool]:
+    """2社を続けて乗るときの、割引や特例を入れた運賃。(大人, 小児, 割引の計算, 特例があるか)"""
+    a_fare, b_fare = first.station_fare(a, a_stop), second.station_fare(b_stop, b)
+    yen, child = a_fare.yen + b_fare.yen, a_fare.child_yen + b_fare.child_yen
+    if (first, second) == (metro, toei):
+        yen -= SUBWAY_DISCOUNT
+        text = f"乗り継ぎの割引 {SUBWAY_DISCOUNT} 円引き = {yen} 円"
+        return yen, half_rounded_up(yen), [Step("連絡運輸規程 第4条第2項", text)], False
+    if (first, second, b, b_stop) == (Jr, metro, "綾瀬", "西日暮里"):
+        special = AYASE_NISHI_NIPPORI_FARE
+        yen += special - b_fare.yen
+        child += half_rounded_up(special) - b_fare.child_yen
+        text = (
+            f"綾瀬〜西日暮里でJRと乗り継ぐときの特例(連絡きっぷの場合)"
+            f" メトロを {special} 円にする = {yen} 円"
+        )
+        return yen, child, [Step("営業のご案内 12", text)], True
+    article, table = DISCOUNT_TABLES.get((first, second), ("", ()))
+    for a_ends, stop, b_ends, discount in table:
+        if a in a_ends and a_stop == stop and b in b_ends:
+            yen, child = yen - discount, child - CHILD_DISCOUNT
+            text = (
+                f"乗継割引 大人 {discount} 円引き = {yen} 円、"
+                f"小児 {CHILD_DISCOUNT} 円引き = {child} 円"
+            )
+            return yen, child, [Step(article, text)], True
+    return yen, child, [], False
+
+
+DISCOUNT_TABLES = {
+    (Jr, metro): (
+        "営業のご案内 13",
+        tuple((jr, stop, ends, yen) for ends, stop, jr, yen in DISCOUNTS),
+    ),
+    (metro, tokyu): ("営業のご案内 13", METRO_TOKYU_DISCOUNTS),
+    (toei, tokyu): ("連絡運輸規程 第4条第3項", TOEI_TOKYU_DISCOUNTS),
+}
+
+SUM_ARTICLES = {
+    (Jr, metro): "旅客連絡運輸規則 第48条",
+    (Jr, toei): "旅客連絡運輸規則 第48条",
+    (metro, toei): "連絡運輸規程 第4条第2項",
+}
 
 
 def transfer_fare(kind, first, second, a: str, a_stop: str, b_stop: str, b: str, forward: bool):
@@ -222,39 +305,21 @@ def transfer_fare(kind, first, second, a: str, a_stop: str, b_stop: str, b: str,
         a_fare, b_fare = first.station_fare(a, a_stop), second.station_fare(b_stop, b)
     else:
         a_fare, b_fare = first.station_fare(a_stop, a), second.station_fare(b, b_stop)
-
-    special = kind is JrMetroFare and b == "綾瀬" and b_stop == "西日暮里"
-    if special:
-        step = Step(
-            "営業のご案内 12",
-            f"綾瀬〜西日暮里でJRと乗り継ぐときの特例 {AYASE_NISHI_NIPPORI_FARE} 円(連絡きっぷの場合)",
-        )
-        b_fare = replace(b_fare, yen=AYASE_NISHI_NIPPORI_FARE, steps=(*b_fare.steps, step))
-
-    yen, steps = add_up(first, second, a_fare, b_fare, forward)
-    if kind is MetroToeiFare:
-        yen -= SUBWAY_DISCOUNT
-        child = half_rounded_up(yen)
-        steps.append(Step("連絡運輸規程 第4条第2項", f"乗り継ぎの割引 {SUBWAY_DISCOUNT} 円引き = {yen} 円"))
-    else:
-        child = a_fare.child_yen + b_fare.child_yen
-    if kind is JrMetroFare:
-        for metro_ends, stop, jr_ends, discount in DISCOUNTS:
-            if b in metro_ends and b_stop == stop and a in jr_ends:
-                special = True
-                yen, child = yen - discount, child - CHILD_DISCOUNT
-                steps.append(
-                    Step(
-                        "営業のご案内 13",
-                        f"乗継割引 大人 {discount} 円引き = {yen} 円、"
-                        f"小児 {CHILD_DISCOUNT} 円引き = {child} 円",
-                    )
-                )
+    parts = [(LABELS[first], a_fare), (LABELS[second], b_fare)]
+    if not forward:
+        parts.reverse()
+    steps = [
+        Step(f"{label} {step.article}", step.text) for label, part in parts for step in part.steps
+    ]
+    amounts = " + ".join(f"{label} {part.yen} 円" for label, part in parts)
+    article = SUM_ARTICLES.get((first, second), "運賃の合計")
+    steps.append(Step(article, f"両社の運賃を足す {amounts} = {a_fare.yen + b_fare.yen} 円"))
+    yen, child, discounts, special = through(first, second, a, a_stop, b_stop, b)
 
     name = stop_name(a_stop, b_stop) if forward else stop_name(b_stop, a_stop)
     return kind(
         yen,
-        tuple(steps),
+        (*steps, *discounts),
         f"{name}で乗り継ぎ",
         a_fare.operating_km + b_fare.operating_km,
         a_fare.route + b_fare.route if forward else b_fare.route + a_fare.route,
@@ -267,6 +332,9 @@ KINDS = (
     (JrMetroFare, Jr, metro, JR_METRO),
     (JrToeiFare, Jr, toei, JR_TOEI),
     (MetroToeiFare, metro, toei, METRO_TOEI),
+    (JrTokyuFare, Jr, tokyu, JR_TOKYU),
+    (MetroTokyuFare, metro, tokyu, METRO_TOKYU),
+    (ToeiTokyuFare, toei, tokyu, TOEI_TOKYU),
 )
 
 

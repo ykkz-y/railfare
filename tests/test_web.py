@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from railfare import metro, station_fare, toei
+from railfare import metro, station_fare, toei, tokyu
 from railfare.lines import LINES
 from railfare.web import Handler
 
@@ -37,11 +37,16 @@ class Web(unittest.TestCase):
         stations = {s["name"]: s["kana"] for s in data}
         self.assertEqual(len(data), len(stations))
         self.assertEqual(
-            set(stations), {name for line in LINES for name in line.stations} | metro.STATIONS | toei.STATIONS
+            set(stations),
+            {name for line in LINES for name in line.stations}
+            | metro.STATIONS
+            | toei.STATIONS
+            | tokyu.STATIONS,
         )
         companies = {s["name"]: s["companies"] for s in data}
         self.assertEqual(companies["新宿"], ["JR", "東京メトロ", "都営"])
         self.assertEqual(companies["銀座"], ["東京メトロ"])
+        self.assertEqual(companies["渋谷"], ["JR", "東京メトロ", "東急"])
         self.assertEqual(stations["宇都宮"], "うつのみや")
         self.assertTrue(all(stations.values()))
 

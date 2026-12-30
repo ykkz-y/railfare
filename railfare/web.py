@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import lines, metro, toei
+from . import lines, metro, toei, tokyu
 from .companies import company_fares, place_note
 from .fare import Fare
 
@@ -23,6 +23,7 @@ def stations() -> list[dict]:
         ("JR", lines.LINES),
         ("東京メトロ", metro.LINES),
         ("都営", toei.LINES),
+        ("東急", tokyu.LINES),
     ):
         for line in company_lines:
             for name, kana in line.kana.items():

@@ -42,7 +42,7 @@ def main() -> int:
         print(f"注意: {note}")
     for company in dict.fromkeys(fare.company for fare in fares):
         fare, *others = [fare for fare in fares if fare.company == company]
-        print(f"[{company}] 条文は{fare.rulebook}")
+        print(f"[{company}] 根拠は{fare.rulebook}")
         show(fare, others)
     return 0
 

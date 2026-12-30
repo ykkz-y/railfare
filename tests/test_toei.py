@@ -62,7 +62,7 @@ class Transfers(unittest.TestCase):
 
     def test_jr(self):
         """JRとの間に割引はない。小児は会社ごとに計算して足す。"""
-        fare = next(f for f in station_fares("横浜", "光が丘") if f.via == "五反田で乗り継ぎ")
+        fare = next(f for f in station_fares("横浜", "光が丘") if (f.company, f.via) == ("JR東日本と都営地下鉄", "五反田で乗り継ぎ"))
         jr, toei = Jr.station_fare("横浜", "五反田"), station_fare("五反田", "光が丘")
         self.assertEqual(fare.yen, jr.yen + toei.yen)
         self.assertEqual(fare.child_yen, jr.child_yen + toei.child_yen)

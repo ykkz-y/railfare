@@ -2,11 +2,9 @@
 
 import unittest
 
-from railfare import company_fares, metro, station_fare, toei
-from railfare.transfer import SUBWAY_DISCOUNT, TransferFare
-from railfare.two_transfers import JrToeiJrFare, ThreeCompanyFare, station_fares
-
-TWO = (ThreeCompanyFare, JrToeiJrFare)
+from railfare import company_fares, metro, station_fare, toei, tokyu
+from railfare.transfer import SUBWAY_DISCOUNT, Jr, TransferFare
+from railfare.two_transfers import COMPANIES, TwoTransferFare, links, station_fares
 
 
 class TwoTransfers(unittest.TestCase):
@@ -48,39 +46,71 @@ class TwoTransfers(unittest.TestCase):
         )
         self.assertEqual(fare.yen, sum(p.yen for p in parts))
         self.assertEqual(fare.child_yen, sum(p.child_yen for p in parts))
-        self.assertIsInstance(fare, JrToeiJrFare)
+        self.assertEqual(fare.company, "JR東日本・都営地下鉄・JR東日本")
 
     def test_no_jr_metro_jr(self):
         """前後のJRを通算する区間の公式の資料がないので、答えに入れない。"""
         for fare in station_fares("三鷹", "船橋", 1000):
-            self.assertIsInstance(fare, JrToeiJrFare)
+            self.assertNotIn("東京メトロ", fare.company)
 
     def test_shown_only_when_cheaper(self):
         for pair in (("川越", "六本木"), ("天王台", "練馬"), ("鎌倉", "幕張"), ("渋谷", "光が丘")):
             with self.subTest(pair=pair):
                 found = company_fares(*pair)
-                two = [f for f in found if isinstance(f, TWO)]
+                two = [f for f in found if isinstance(f, TwoTransferFare)]
                 self.assertLessEqual(len(two), 2)
                 others = min(f.yen for f in found if f not in two)
                 self.assertTrue(all(f.yen < others for f in two))
 
-    def test_same_subway_twice_is_never_cheaper(self):
-        """同じ地下鉄に2回乗る経路を調べない理由。いちばん安い組み合わせでも、1社の最高額を超える。"""
-        cheapest_jr = min(station_fare(*p).yen for p in (("東京", "神田"), ("中野", "東中野")))
-        jr_discounts = 2 * 20
-        for company, other in ((metro, toei), (toei, metro)):
-            low, high = self.limits(company)
-            self.assertGreater(2 * low + self.limits(other)[0] - SUBWAY_DISCOUNT, high)
-            self.assertGreater(2 * low + cheapest_jr - jr_discounts, high)
+    def test_same_company_twice_is_never_cheaper(self):
+        """JR以外の同じ会社に2回乗る経路を調べない理由。その会社だけに乗るより安くならない。"""
+        for company in (metro, toei, tokyu):
+            for middle in COMPANIES:
+                if middle is not company:
+                    with self.subTest(company=company, middle=middle):
+                        self.assertGreater(self.smallest_gap(company, middle), 0)
 
-    def limits(self, company):
-        yen = [
-            company.station_fare(a, b).yen
-            for a in company.STATIONS
-            for b in company.STATIONS
-            if a != b and b not in company.linked(a)
-        ]
-        return min(yen), max(yen)
+    def smallest_gap(self, company, middle):
+        """割引をいちばん大きく見ても残る、1社だけの運賃との差の最小。"""
+        saving = {frozenset((metro, toei)): SUBWAY_DISCOUNT, frozenset((metro, Jr)): 30}.get(
+            frozenset((company, middle)), 0 if middle is Jr else 20
+        )
+
+        def rides(one, a, b):
+            return a != b and b not in one.linked(a)
+
+        def yen(one, a, b):
+            return one.station_fare(a, b).yen
+
+        stops = links(company, middle)
+        gaps = []
+        for a in company.STATIONS:
+            reach = {}  # 2つ目の乗り継ぎ駅までの、いちばん安い額
+            for x, i in stops:
+                for y, j in stops:
+                    if rides(company, a, x) and rides(middle, i, j):
+                        reach[y] = min(reach.get(y, 9999), yen(company, a, x) + yen(middle, i, j))
+            for b in company.STATIONS:
+                if rides(company, a, b):
+                    gaps += [
+                        total + yen(company, y, b) - saving - yen(company, a, b)
+                        for y, total in reach.items()
+                        if rides(company, y, b)
+                    ]
+        return min(gaps)
+
+    def test_tokyu(self):
+        """東急を含む経路。連絡きっぷの割引は、続けて乗る2社の1か所だけに使う。"""
+        fare = self.fare("本八幡", "武蔵小山", "九段下、目黒で乗り継ぎ")
+        parts = (
+            toei.station_fare("本八幡", "九段下").yen,
+            metro.station_fare("九段下", "目黒").yen,
+            tokyu.station_fare("目黒", "武蔵小山").yen,
+        )
+        self.assertEqual(fare.yen, sum(parts) - SUBWAY_DISCOUNT)
+        self.assertEqual(fare.company, "東京メトロ・都営地下鉄・東急電鉄")
+        back = self.fare("武蔵小山", "本八幡", "目黒、九段下で乗り継ぎ")
+        self.assertEqual((back.yen, back.child_yen, back.company), (fare.yen, fare.child_yen, fare.company))
 
     def test_is_transfer(self):
         fare = station_fares("検見川浜", "千石")[0]

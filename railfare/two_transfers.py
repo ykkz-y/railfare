@@ -1,74 +1,85 @@
 """会社間で2回乗り継ぐ場合の普通旅客運賃を計算する。
 
+きっぷを分けて買うときの額を足す。続けて乗る2社に連絡きっぷの割引や特例があれば、
+いちばん安くなる1か所に使う(東京メトロと都営地下鉄なら 70 円引き)。
+
 JR東日本と都営地下鉄の普通の連絡きっぷはない(東京都地下高速電車連絡運輸規程 第2条第2項第四は
-定期乗車券だけ)。そのため、きっぷを分けて買うときの額を足す。東京メトロと都営地下鉄が
-続くところは、連絡きっぷで 70 円引きになる。
+定期乗車券だけ)。
 
 扱わない経路:
 - JR→東京メトロ→JR。通しのきっぷでは前後のJRの距離をつないで計算する(旅客連絡運輸規則
   第43条)が、そのきっぷを売っている区間の公式の資料が見つかっていない。
-- 同じ地下鉄に2回乗る経路(東京メトロ→都営地下鉄→東京メトロ など)。その地下鉄だけに乗る
-  運賃の方が必ず安い(tests/test_two_transfers.py で確かめている)。
+- JRのほかの会社に2回乗る経路(東京メトロ→都営地下鉄→東京メトロ など)。その会社だけに乗る
+  運賃より安くならない(tests/test_two_transfers.py で確かめている)。
 """
 
 from dataclasses import dataclass
 
-from . import metro, toei
-from .fare import Fare, Step
-from .subway import half_rounded_up
-from .transfer import (
-    JR_METRO,
-    JR_TOEI,
-    LABELS,
-    METRO_TOEI,
-    SUBWAY_DISCOUNT,
-    Jr,
-    TransferFare,
-    can_connect,
-    stop_name,
-)
+from . import metro, toei, tokyu
+from .fare import Step
+from .transfer import KINDS, LABELS, Jr, TransferFare, can_connect, stop_name, through
 
 Leg = tuple[object, str, str]  # 会社, 乗る駅, 降りる駅
 
+COMPANIES = (Jr, metro, toei, tokyu)
+NAMES = {Jr: "JR東日本", metro: "東京メトロ", toei: "都営地下鉄", tokyu: "東急電鉄"}
+LINKS = {(first, second): connections for _, first, second, connections in KINDS}
+
+# 会社の順番。間の会社は、前後の会社と違う。
+ORDERS = tuple(
+    (x, y, z)
+    for x in COMPANIES
+    for y in COMPANIES
+    for z in COMPANIES
+    if y not in (x, z) and (x != z or (x is Jr and y is not metro))
+)
+
 
 @dataclass(frozen=True)
-class ThreeCompanyFare(TransferFare):
-    company = "JR東日本・東京メトロ・都営地下鉄"
-    rulebook = "3社の規則と東京都地下高速電車連絡運輸規程"
-    child_rule = "きっぷごとに大人の半額。10円未満は、JRは切り捨て、地下鉄は切り上げ"
-    route_note = (
-        "3つの会社を1枚で乗れる普通のきっぷはないので、分けて買うときの額です。"
-        "東京メトロと都営地下鉄を続けて乗るところは、連絡きっぷを使って70円引きにしています"
-        "(連絡運輸規程 第4条第2項)。"
-    )
+class TwoTransferFare(TransferFare):
+    company: str = ""
+    route_note: str = ""
+
+    rulebook = "それぞれの会社の規則"
+
+    @property
+    def child_rule(self) -> str:
+        jr = "JRは切り捨て、ほかの会社は切り上げ" if NAMES[Jr] in self.company else "切り上げ"
+        return f"きっぷごとに大人の半額。10円未満は、{jr}"
 
 
-@dataclass(frozen=True)
-class JrToeiJrFare(TransferFare):
-    company = "JR東日本・都営地下鉄・JR東日本"
-    rulebook = "両社の規則"
-    child_rule = "きっぷごとに大人の半額。10円未満は、JRは切り捨て、都営地下鉄は切り上げ"
-    route_note = (
-        "JR東日本と都営地下鉄を1枚で乗れる普通のきっぷはないので、"
-        "3枚に分けて買うときの額です。"
-    )
+def links(x, y) -> tuple[tuple[str, str], ...]:
+    """x から y へ乗り継げる駅の組。"""
+    return LINKS[x, y] if (x, y) in LINKS else tuple((b, a) for a, b in LINKS[y, x])
 
 
-def yen_of(legs: tuple[Leg, ...]) -> int:
-    total = sum(company.station_fare(a, b).yen for company, a, b in legs)
-    return total - SUBWAY_DISCOUNT if through_subways(legs) else total
+def connects(x, y, a: str, x_stop: str, y_stop: str, b: str) -> bool:
+    if (x, y) in LINKS:
+        return can_connect(x, y, a, x_stop, y_stop, b)
+    return can_connect(y, x, b, y_stop, x_stop, a)
 
 
-def through_subways(legs: tuple[Leg, ...]) -> tuple[int, int] | None:
-    """東京メトロと都営地下鉄を続けて乗るところ。"""
-    for i in range(len(legs) - 1):
-        if Jr not in (legs[i][0], legs[i + 1][0]):
-            return i, i + 1
-    return None
+def together(one: Leg, two: Leg) -> tuple[int, int, list[Step], bool]:
+    """続けて乗る2社の、連絡きっぷの運賃。"""
+    (x, a, x_stop), (y, y_stop, b) = one, two
+    if (x, y) in LINKS:
+        return through(x, y, a, x_stop, y_stop, b)
+    return through(y, x, b, y_stop, x_stop, a)
 
 
-def build(legs: tuple[Leg, ...]) -> TransferFare:
-    fares: list[Fare] = [company.station_fare(a, b) for company, a, b in legs]
+def cheapest(legs: tuple[Leg, ...]) -> tuple[int, int | None]:
+    """いちばん安い合計と、連絡きっぷにする場所(何番目と次か)。"""
+    yen = [company.station_fare(a, b).yen for company, a, b in legs]
+    best: tuple[int, int | None] = (sum(yen), None)
+    for i in (0, 1):
+        total = together(legs[i], legs[i + 1])[0] + yen[2 - 2 * i]
+        if total < best[0]:
+            best = (total, i)
+    return best
+
+
+def build(legs: tuple[Leg, ...]) -> TwoTransferFare:
+    fares = [company.station_fare(a, b) for company, a, b in legs]
     labels = [LABELS[company] for company, _, _ in legs]
     steps = [
         Step(f"{label} {step.article}", step.text)
@@ -76,84 +87,84 @@ def build(legs: tuple[Leg, ...]) -> TransferFare:
         for step in part.steps
     ]
     tickets = [(label, part.yen, part.child_yen) for label, part in zip(labels, fares)]
-    together = through_subways(legs)
-    if together:
-        i, j = together
-        both = fares[i].yen + fares[j].yen
-        yen = both - SUBWAY_DISCOUNT
-        steps.append(
-            Step(
-                "連絡運輸規程 第4条第2項",
-                f"{labels[i]} {fares[i].yen} 円 + {labels[j]} {fares[j].yen} 円"
-                f" - 割引 {SUBWAY_DISCOUNT} 円 = {yen} 円",
-            )
-        )
-        tickets[i : j + 1] = [("メトロ・都営の連絡きっぷ", yen, half_rounded_up(yen))]
-    total = sum(yen for _, yen, _ in tickets)
+    total, i = cheapest(legs)
+    if i is not None:
+        yen, child, discounts, _ = together(legs[i], legs[i + 1])
+        both = fares[i].yen + fares[i + 1].yen
+        pair = f"{labels[i]} {fares[i].yen} 円 + {labels[i + 1]} {fares[i + 1].yen} 円"
+        steps.append(Step("連絡きっぷ", f"続けて乗る2社の運賃を足す {pair} = {both} 円"))
+        steps += discounts
+        tickets[i : i + 2] = [(f"{labels[i]}・{labels[i + 1]}の連絡きっぷ", yen, child)]
     amounts = " + ".join(f"{label} {yen} 円" for label, yen, _ in tickets)
     steps.append(Step("きっぷを分けて買う", f"{amounts} = {total} 円"))
+
+    companies = [company for company, _, _ in legs]
     changes = "、".join(stop_name(p[2], q[1]) for p, q in zip(legs, legs[1:]))
-    kind = ThreeCompanyFare if metro in (company for company, _, _ in legs) else JrToeiJrFare
-    return kind(
+    return TwoTransferFare(
         total,
         tuple(steps),
         f"{changes}で乗り継ぎ",
         sum(part.operating_km for part in fares),
         tuple(section for part in fares for section in part.route),
         child=sum(child for _, _, child in tickets),
+        company=company_name(companies),
+        route_note=note(companies, i),
     )
 
 
-def journeys(a: str, b: str) -> list[tuple[Leg, ...]]:
-    """a から b へ、会社間で2回乗り継ぐ経路。逆向きに乗る形は a と b を入れかえて呼ぶ。"""
-    found: list[tuple[Leg, ...]] = []
-    if a in Jr.STATIONS and b in toei.STATIONS:
-        found += [
-            ((Jr, a, j), (metro, m, m2), (toei, t, b))
-            for j, m in JR_METRO
-            for m2, t in METRO_TOEI
-            if can_connect(Jr, metro, a, j, m, m2) and can_connect(metro, toei, m, m2, t, b)
-        ]
-    if a in Jr.STATIONS and b in metro.STATIONS:
-        found += [
-            ((Jr, a, j), (toei, t, t2), (metro, m, b))
-            for j, t in JR_TOEI
-            for m, t2 in METRO_TOEI
-            if can_connect(Jr, toei, a, j, t, t2) and can_connect(metro, toei, b, m, t2, t)
-        ]
-    if a in metro.STATIONS and b in toei.STATIONS:
-        found += [
-            ((metro, a, m), (Jr, j, j2), (toei, t, b))
-            for j, m in JR_METRO
-            for j2, t in JR_TOEI
-            if can_connect(Jr, metro, j2, j, m, a) and can_connect(Jr, toei, j, j2, t, b)
-        ]
-    if a in Jr.STATIONS and b in Jr.STATIONS:
-        found += [
-            ((Jr, a, j), (toei, t, t2), (Jr, j2, b))
-            for j, t in JR_TOEI
-            for j2, t2 in JR_TOEI
-            if j != j2 and can_connect(Jr, toei, a, j, t, t2) and can_connect(Jr, toei, b, j2, t2, t)
-        ]
+def company_name(companies: list) -> str:
+    """乗る向きによらない呼び名。"""
+    if companies[0] is not companies[2]:
+        companies = sorted(companies, key=COMPANIES.index)
+    return "・".join(NAMES[company] for company in companies)
+
+
+def note(companies: list, i: int | None) -> str:
+    if tokyu in companies:
+        text = (
+            "きっぷを分けて買うときの額です。"
+            "3つの区間を1枚で乗れるきっぷがあるかは、調べていません。"
+        )
+    elif metro in companies:
+        text = "3つの会社を1枚で乗れる普通のきっぷはないので、分けて買うときの額です。"
+    else:
+        text = (
+            "JR東日本と都営地下鉄を1枚で乗れる普通のきっぷはないので、"
+            "3枚に分けて買うときの額です。"
+        )
+    if i is None:
+        return text
+    pair = companies[i : i + 2]
+    names = "と".join(NAMES[company] for company in sorted(pair, key=COMPANIES.index))
+    if set(pair) == {metro, toei}:
+        return f"{text}{names}を続けて乗るところは、連絡きっぷを使って70円引きにしています(連絡運輸規程 第4条第2項)。"
+    return f"{text}{names}を続けて乗るところは、連絡きっぷの割引か特例を使っています。"
+
+
+def journeys(origin: str, destination: str) -> list[tuple[Leg, ...]]:
+    """会社間で2回乗り継ぐ経路。"""
+    found = []
+    for x, y, z in ORDERS:
+        if origin not in x.STATIONS or destination not in z.STATIONS:
+            continue
+        for x_stop, y_in in links(x, y):
+            for y_out, z_stop in links(y, z):
+                if (
+                    x_stop != z_stop
+                    and connects(x, y, origin, x_stop, y_in, y_out)
+                    and connects(y, z, y_in, y_out, z_stop, destination)
+                ):
+                    found.append(((x, origin, x_stop), (y, y_in, y_out), (z, z_stop, destination)))
     return found
 
 
-def station_fares(origin: str, destination: str, limit: int = 20) -> list[TransferFare]:
+def station_fares(origin: str, destination: str, limit: int = 20) -> list[TwoTransferFare]:
     """2回の乗り継ぎで行ける運賃を、安い順(同額なら短い順)に求める。"""
-    found = journeys(origin, destination)
-    if not (origin in Jr.STATIONS and destination in Jr.STATIONS):
-        found += [reverse(legs) for legs in journeys(destination, origin)]
-    else:
-        # JR→都営→JR は両向きとも同じ経路になるので、JR以外の駅を含む形だけ逆向きも調べる。
-        found += [
-            reverse(legs) for legs in journeys(destination, origin) if metro in (x[0] for x in legs)
-        ]
 
-    def cost(legs: tuple[Leg, ...]):
-        return yen_of(legs), sum(company.station_fare(a, b).operating_km for company, a, b in legs)
+    def order(legs: tuple[Leg, ...]):
+        km = sum(company.station_fare(a, b).operating_km for company, a, b in legs)
+        # 最後の2つは、どちら向きに乗っても同じ順番にするため。
+        stops = sorted((company_name([c for c, _, _ in legs]), *(s for _, a, b in legs for s in (a, b))))
+        return cheapest(legs)[0], km, stops
 
-    return [build(legs) for legs in sorted(found, key=cost)[:limit]]
-
-
-def reverse(legs: tuple[Leg, ...]) -> tuple[Leg, ...]:
-    return tuple((company, b, a) for company, a, b in reversed(legs))
+    return [build(legs) for legs in sorted(journeys(origin, destination), key=order)[:limit]]
