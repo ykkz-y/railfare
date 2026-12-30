@@ -64,7 +64,7 @@ class SpecificSections(unittest.TestCase):
     """第79条"""
 
     def test_all_specific_fares(self):
-        self.assertEqual(len(tables.SPECIFIC_SECTION_FARES), 22)
+        self.assertEqual(len(tables.SPECIFIC_SECTION_FARES), 29)
         for a, b, yen in tables.SPECIFIC_SECTION_FARES:
             with self.subTest(a=a, b=b):
                 self.assertEqual(station_fare(a, b).yen, yen)
@@ -110,6 +110,9 @@ class TokyoFares(unittest.TestCase):
             ("横浜", "大宮"): 1040,  # 59.1 → 60 km
             ("川崎", "立川"): 720,   # 35.5 → 36 km
             ("品川", "鶴見"): 260,   # 14.9 → 15 km
+            ("東京", "久里浜"): 1410,  # 70.4 → 71 km。75 km: 1272.00 → 1280、税 130
+            ("桜木町", "鎌倉"): 440,  # 横浜経由 2.0 + 17.7 + 4.5 = 24.2 → 25 km
+            ("大船", "橋本"): 910,   # 茅ケ崎経由 12.1 + 33.3 = 45.4 → 46 km。横浜経由は 53.3 km
         }
         for pair, expected in cases.items():
             with self.subTest(pair=pair):
