@@ -251,15 +251,17 @@ function detail(fare) {
   };
   $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
   if (fare.student) $("fares").append(price("学割", fare.student));
-  const jr = fare.company === "JR東日本";
+  const jr = fare.company === "JR東日本", metro = fare.company === "東京メトロ";
   $("company").textContent = `${fare.company}のきっぷ`;
   $("rulebook").textContent = `計算の根拠(${fare.rulebook})`;
   $("student-note").textContent = `小児は6才以上12才未満です(${fare.child_rule})。` + (
-    !jr ? "東京メトロの片道きっぷに、学割はありません。"
+    metro ? "東京メトロの片道きっぷに、学割はありません。"
+    : !jr ? "乗り継ぎの学割は計算していません。"
     : fare.student ? "学割は大人の2割引で、学校の割引証が要ります(第28条・第92条)。"
     : "学割は、100 km を超える区間だけで使えます(第28条)。");
   $("route-note").textContent = jr
     ? "すべて東京近郊区間の中なので、JR東日本のどの経路のきっぷでも、JR東日本のほかの経路に乗れます(第157条第2項)。"
+    : !metro ? "2つの会社の運賃を足した額です(旅客連絡運輸規則 第48条)。乗り継ぎは1回だけの経路から選んでいます。割引や特例は、2つの会社を通しで乗れる連絡きっぷを使うときの額です。連絡きっぷの売り場と区間は、駅で確認してください。"
     : "運賃の計算に使う、最も短い経路です。どの経路で行っても運賃は変わりません(第45条)。改札を出る乗り換えには、時間などの制限があります。";
   const stops = [el("li", fare.sections[0].origin, "at")];
   fare.sections.forEach((s, i) => {

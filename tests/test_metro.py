@@ -86,9 +86,9 @@ class Companies(unittest.TestCase):
         self.assertEqual({f.company for f in company_fares("川越", "東京")}, {"JR東日本"})
         self.assertEqual({f.company for f in company_fares("銀座", "東京")}, {"東京メトロ"})
 
-    def test_across_companies(self):
-        with self.assertRaisesRegex(ValueError, "またがる"):
-            company_fares("川越", "銀座")
+    def test_unknown(self):
+        with self.assertRaisesRegex(ValueError, "扱っていない"):
+            company_fares("銀座", "大阪")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,10 @@ def show(fare: Fare, others: list[Fare]) -> None:
     for step in fare.steps:
         print(f"{step.article}: {step.text}")
     if others:
-        print(f"第157条第2項: 近郊区間なので安い経路を選べる({fare.via})")
+        if fare.company == Fare.company:
+            print(f"第157条第2項: 近郊区間なので安い経路を選べる({fare.via})")
+        else:
+            print(f"いちばん安い乗り継ぎ: {fare.via}")
         for other in others:
             print(f"  ほかの経路: {other.via} {other.yen} 円")
     print(f"大人普通旅客運賃: {fare.yen} 円")
