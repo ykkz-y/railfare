@@ -246,7 +246,7 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <p class="company" id="company"></p>
       <dl class="fares" id="fares"></dl>
       <dl class="fares ic" id="ic-fares"></dl>
-      <p class="note" id="ic-note">ICカードの運賃は、この経路ではまだ計算できません。</p>
+      <p class="note" id="ic-note"></p>
       <p class="note" id="student-note"></p>
     </section>
     <section>
@@ -979,7 +979,11 @@ function detail(fare) {
   $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
   if (fare.student) $("fares").append(price("学割", fare.student));
   $("ic-fares").hidden = $("ic-rules").hidden = !fare.ic;
-  $("ic-note").hidden = !!fare.ic;
+  const dearer = fare.ic && fare.ic.adult > fare.adult;
+  $("ic-note").hidden = !!fare.ic && !dearer;
+  $("ic-note").textContent = dearer
+    ? "ICカードは実際に乗る経路で計算するので、この経路ではきっぷより高くなります。乗り継ぐ駅を変えると安くなることがあります。"
+    : "ICカードの運賃は、この経路ではまだ計算できません。";
   if (fare.ic) {
     $("ic-fares").replaceChildren(price("IC 大人", fare.ic.adult), price("IC 小児", fare.ic.child));
     $("ic-rulebook").textContent = `ICカードの計算の根拠(${fare.ic.rulebook})`;

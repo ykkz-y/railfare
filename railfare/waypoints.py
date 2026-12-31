@@ -588,6 +588,7 @@ class WaypointFare(TransferFare):
     walks: int = 0  # 指定された駅と、別の駅の間を歩く回数
     ends: tuple[str, str] = ("", "")  # 乗る駅と降りる駅に指定された駅。歩くときは、route の両端と違う
     places: tuple[str, ...] = ()  # stops の区間の後に寄る駅
+    trips: tuple[tuple[Fare, ...], ...] = ()  # 改札を入ってから出て降りるまでの1回ごとの、会社ごとの運賃
 
     rulebook = "それぞれの会社の規則"
 
@@ -1185,6 +1186,7 @@ def join(parts: tuple[WaypointFare, ...]) -> WaypointFare:
         walks=sum(part.walks for part in parts),
         ends=(parts[0].ends[0], parts[-1].ends[1]),
         places=tuple(places),
+        trips=tuple(trip for part in parts for trip in part.trips),
     )
 
 
@@ -1271,6 +1273,7 @@ def build(rides_: tuple[Ride, ...]) -> WaypointFare:
         tickets=len(tickets),
         remarks=remarks,
         counts=tuple(len(r.route) for r in rides_),
+        trips=(tuple(r.fare for r in rides_),),
     )
 
 

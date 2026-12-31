@@ -4,7 +4,8 @@ import unittest
 from itertools import combinations
 
 from railfare import metro, toei, tokyu, transfer
-from railfare.ic import ic_fare
+from railfare.ic import ic_fare, trip_fare
+from railfare.waypoints import waypoint_fares
 
 
 class Toei(unittest.TestCase):
@@ -84,6 +85,43 @@ class MetroToei(unittest.TestCase):
                     self.assertEqual(fare.yen, first.yen + second.yen - 70)
                     self.assertEqual(fare.child_yen, first.child_yen + second.child_yen - 35)
                     self.assertTrue(ticket.yen - 20 < fare.yen <= ticket.yen)
+
+
+class Waypoints(unittest.TestCase):
+    def fare_by(self, companies, names, stops=()):
+        return next(fare for fare in waypoint_fares(names, stops) if fare.company == companies)
+
+    def test_passing(self):
+        """通るだけの駅を指定しても、2駅の間の運賃と同じ。"""
+        fare = ic_fare(self.fare_by("東京メトロ", ["浅草", "銀座", "渋谷"]))
+        self.assertEqual((fare.yen, fare.child_yen), (252, 126))
+
+    def test_getting_off(self):
+        """降りる駅があれば、そこまでと、そこからの運賃を足す。"""
+        fare = ic_fare(self.fare_by("東京メトロ", ["浅草", "銀座", "渋谷"], {1}))
+        parts = [ic_fare(metro.station_fare(*pair)) for pair in (("浅草", "銀座"), ("銀座", "渋谷"))]
+        self.assertEqual(fare.yen, sum(part.yen for part in parts))
+        self.assertEqual(fare.child_yen, sum(part.child_yen for part in parts))
+
+    def test_transfer(self):
+        """きっぷはどこで乗り継いでも最も安い経路の額、IC カードは実際に乗る経路の額(第15条)。"""
+        ticket = self.fare_by("東京メトロ・都営地下鉄", ["葛西", "大手町", "光が丘"])
+        self.assertEqual((ticket.via, ticket.yen), ("中野坂上で乗り継ぎ", 470))
+        fare = ic_fare(ticket)
+        self.assertEqual((fare.yen, fare.child_yen), (293 + 272 - 70, 146 + 136 - 35))
+
+    def test_no_discount_across_the_stop(self):
+        """改札を出て降りる駅の前と後では、乗り継ぎの割引をしない。"""
+        fare = ic_fare(self.fare_by("東京メトロ・都営地下鉄", ["葛西", "大手町", "光が丘"], {1}))
+        self.assertEqual((fare.yen, fare.child_yen), (209 + 325, 104 + 162))
+
+    def test_not_yet(self):
+        """扱っていない会社を含む形と、同じ会社に2回乗る形。"""
+        jr = self.fare_by("JR東日本", ["大宮", "上野", "横浜"])
+        self.assertIsNone(ic_fare(jr))
+        ride, other = metro.station_fare("浅草", "銀座"), toei.station_fare("日比谷", "三田")
+        self.assertIsNone(trip_fare((ride, ride)))
+        self.assertIsNone(trip_fare((ride, other, ride)))
 
 
 class NotYet(unittest.TestCase):

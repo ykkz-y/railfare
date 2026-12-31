@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from . import metro, toei
 from .fare import Fare, Step, round_up_km
 from .transfer import SUBWAY_DISCOUNT, MetroToeiFare
+from .waypoints import WaypointFare
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,38 @@ def metro_fare(fare: Fare) -> IcFare:
 
 
 def metro_toei_fare(fare: MetroToeiFare) -> IcFare:
+    return connected(fare.parts)
+
+
+def waypoint_fare(fare: WaypointFare) -> IcFare | None:
+    """途中の駅を指定した経路。改札を出て降りるまでの1回ごとに計算して足す。"""
+    trips = [trip_fare(trip) for trip in fare.trips]
+    if not all(trips):
+        return None
+    if len(trips) == 1:
+        return trips[0]
+    steps = []
+    for parts, trip in zip(fare.trips, trips):
+        origin, destination = parts[0].route[0].origin, parts[-1].route[-1].destination
+        steps += [Step(f"{origin} → {destination}", f"大人 {trip.yen} 円、小児 {trip.child_yen} 円"), *trip.steps]
+    yen, child = sum(trip.yen for trip in trips), sum(trip.child_yen for trip in trips)
+    steps.append(Step("途中で降りる", f"降りるまでの運賃を足す 大人 {yen} 円、小児 {child} 円"))
+    return IcFare(yen, child, tuple(steps), "・".join(dict.fromkeys(trip.rulebook for trip in trips)))
+
+
+def trip_fare(parts: tuple[Fare, ...]) -> IcFare | None:
+    """改札を入ってから出るまでの運賃。同じ会社に2回乗る形と、扱っていない会社を含む形は None。"""
+    if len(parts) == 1:
+        return ic_fare(parts[0])
+    if len(parts) == 2 and {type(part) for part in parts} == {metro.MetroFare, toei.ToeiFare}:
+        return connected(parts)
+    return None
+
+
+def connected(fares: tuple[Fare, ...]) -> IcFare:
     """会社ごとの額を足して、乗り継ぎの割引を引く(両社のICカード乗車券取扱規程・規則 第15条)。"""
-    parts = [ic_fare(part) for part in fare.parts]
-    labels = ["メトロ" if isinstance(part, metro.MetroFare) else "都営" for part in fare.parts]
+    parts = [ic_fare(part) for part in fares]
+    labels = ["メトロ" if isinstance(part, metro.MetroFare) else "都営" for part in fares]
     steps = [
         Step(f"{label} {step.article}", step.text)
         for label, part in zip(labels, parts)
@@ -78,7 +108,7 @@ def metro_toei_fare(fare: MetroToeiFare) -> IcFare:
     total, child_total = sum(part.yen for part in parts), sum(part.child_yen for part in parts)
     yen, child = total - SUBWAY_DISCOUNT, child_total - SUBWAY_CHILD_DISCOUNT
     steps += [
-        Step("第15条第1項", f"両社の運賃を足す 大人 {total} 円、小児 {child_total} 円"),
+        Step("第15条第1項", f"実際に乗る経路で、両社の運賃を足す 大人 {total} 円、小児 {child_total} 円"),
         Step("営業のご案内 14", f"乗り継ぎの割引 大人 {SUBWAY_DISCOUNT} 円引き = {yen} 円"),
         Step("推定", f"小児の割引は、大人の半額の {SUBWAY_CHILD_DISCOUNT} 円とみなす = {child} 円"),
     ]
@@ -100,10 +130,11 @@ def with_child(yen: int, step: Step, rulebook: str) -> IcFare:
     return IcFare(yen, child, (step, child_step), rulebook)
 
 
-COMPANIES: dict[type[Fare], Callable[[Fare], IcFare]] = {
+COMPANIES: dict[type[Fare], Callable[[Fare], IcFare | None]] = {
     metro.MetroFare: metro_fare,
     toei.ToeiFare: toei_fare,
     MetroToeiFare: metro_toei_fare,
+    WaypointFare: waypoint_fare,
 }
 
 
