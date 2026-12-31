@@ -11,6 +11,8 @@ railfare が何を計算し、どう答えを選び、どういう作りにな�
 | 扱う | 首都圏の20社の、きっぷの普通運賃(大人・小児、消費税込み)。JR東日本だけに乗るときの学生割引。会社間の乗り継ぎと、その割引。途中の駅の指定。近くの駅まで歩く経路 |
 | 扱わない | IC運賃、特急券などの料金、定期券、時刻と所要時間、学生割引のほかの割引、JR→東京メトロ→JR の経路、北総鉄道、京成の成田空港線、東武ワールドスクウェア駅、東京近郊区間の外の駅 |
 
+計算の手順は [計算仕様書](calculation.md) に、運賃や割引の表は [計算仕様書の表](calculation-tables.md) にあります。
+
 使える路線と駅の一覧は README の「[できること](../README.md#できること)」にあります。
 
 ## 2. 入力と出力
@@ -135,6 +137,8 @@ data/*.csv(駅と距離)
 | `transfer.py`、`private_links.py`、`two_transfers.py` | 会社間の乗り継ぎと割引 |
 | `waypoints.py`、`blocks.py` | 途中の駅を指定した経路と、同じ駅を2回通らずに寄れるかの判定 |
 | `companies.py` | 候補をまとめて選ぶ |
+| `faremap.py` | 1つの駅から全駅への最安の運賃([計算仕様書](calculation.md)) |
+| `spec_tables.py` | 計算仕様書の表を、プログラムの値から作る |
 | `railmap.py`、`deform.py` | 路線図のデータと、模式図の作成 |
 | `web.py`、`page.html`、`__main__.py` | 画面とコマンド |
 
@@ -145,9 +149,10 @@ data/*.csv(駅と距離)
 3. `transfer.py` の `COMPANIES`、`LABELS`、`NAMES`、`KEYS` に加え、乗り継げる駅と割引を `private_links.py` に書く。名前が同じで場所の違う駅があれば、`transfer.py` の `PLACES` と `companies.py` の `DIFFERENT_PLACES` にも書く。
 4. 遠回りの決まりがある会社は、`waypoints.py` の `DETOUR` に条文を書く。同じ会社に2回乗ると安くなりうる組は、`two_transfers.py` の `TWICE` に足す。
 5. `railmap.py` に線の色を、`data/station-positions.csv` に駅の位置を足し、`python3 -m railfare.deform` で模式図を作り直す。
-6. テストを足し、運賃表や乗換案内の額と照らし合わせる。
+6. `python3 -m railfare.spec_tables` で計算仕様書の表を作り直し、計算の手順が増えたら [計算仕様書](calculation.md) に書く。
+7. テストを足し、運賃表や乗換案内の額と照らし合わせる。
 
-JR東日本の路線だけを足すときは、`lines.py` の `LINES` に加え、5と6を行います。
+JR東日本の路線だけを足すときは、`lines.py` の `LINES` に加え、5〜7を行います。
 
 運賃や距離は公式の資料から写し、記憶や推測で埋めません。公式の資料で確かめられなかった値は、README か `data/README.md` にそのことを書きます。
 
