@@ -52,7 +52,8 @@ class Web(unittest.TestCase):
 
     def test_fares(self):
         fares = json.loads(self.get("/api/fares", **{"from": "上野", "to": "宇都宮"}))["fares"]
-        self.assertEqual((fares[0]["company"], fares[0]["adult"]), ("JR東日本と東京メトロ", 2050))
+        self.assertEqual((fares[0]["company"], fares[0]["adult"]), ("JR東日本・東京メトロ・東武鉄道", 1820))
+        self.assertIn(("JR東日本と東京メトロ", 2050), [(f["company"], f["adult"]) for f in fares])
         fare = next(f for f in fares if f["company"] == "JR東日本")
         self.assertEqual((fare["adult"], fare["child"], fare["student"]), (2090, 1040, 1670))
         self.assertEqual(fare["sections"][0]["origin"], "上野")

@@ -20,7 +20,8 @@ class Transfers(unittest.TestCase):
         """第48条・第51条第1号: 会社ごとに計算して足す。小児の端数はJRが切り捨て、メトロが切り上げ。"""
         jr, metro = station_fare("川越", "王子"), metro_fare("王子", "銀座")
         self.assertEqual((jr.yen, metro.yen), (720, 210))
-        self.assertEqual(self.cheapest("川越", "銀座"), ("王子で乗り継ぎ", 930, 360 + 110))
+        fare = next(f for f in station_fares("川越", "銀座") if f.company == "JR東日本と東京メトロ")
+        self.assertEqual((fare.via, fare.yen, fare.child_yen), ("王子で乗り継ぎ", 930, 360 + 110))
 
     def test_discounts(self):
         for origin, destination, expected in (

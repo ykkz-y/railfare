@@ -83,7 +83,7 @@ class Companies(unittest.TestCase):
         self.assertEqual(fares[0].company, "東京メトロ")
 
     def test_only_one(self):
-        self.assertEqual({f.company for f in company_fares("川越", "東京")}, {"JR東日本"})
+        self.assertEqual({f.company for f in company_fares("古河", "小山")}, {"JR東日本"})
         self.assertEqual({f.company for f in company_fares("銀座", "東京")}, {"東京メトロ"})
 
     def test_unknown(self):

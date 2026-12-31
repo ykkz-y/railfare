@@ -11,12 +11,12 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
-from . import metro, routes
+from . import metro
 from .companies import company_fares, place_note
 from .fare import Fare
 from .railmap import company_lines, place, railmap
-from .transfer import COMPANIES, LABELS, NAMES, Jr
-from .waypoints import PLACES, prepare, waypoint_fares
+from .transfer import COMPANIES, LABELS, NAMES, PLACES
+from .waypoints import prepare, waypoint_fares
 
 PAGE = Path(__file__).with_name("page.html")
 DEFAULT_PORT = 8460
@@ -76,7 +76,7 @@ def as_dict(fare: Fare) -> dict:
                 "origin": s.origin,
                 "destination": s.destination,
                 "km": str(s.distance),
-                "stops": [place(name, Jr if s.line in routes.LINES else None) for name in s.path],
+                "stops": [place(name, COMPANY[id(s.line)]) for name in s.path],
             }
             for s in fare.route
         ],

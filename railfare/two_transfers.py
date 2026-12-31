@@ -16,7 +16,7 @@ JR東日本と都営地下鉄の普通の連絡きっぷはない(東京都地�
 
 from dataclasses import dataclass
 
-from . import keisei, metro, seibu, toei
+from . import keisei, metro, seibu, tobu, toei
 from .fare import Step
 from .transfer import (
     COMPANIES,
@@ -39,13 +39,16 @@ def linked_companies(x, y) -> bool:
     return (x, y) in LINKS or (y, x) in LINKS
 
 
-# (2回乗る会社, 間の会社)。池袋線と新宿線の都心側どうしや、多摩川線、京成の松戸線と本線の間など。
+# (2回乗る会社, 間の会社)。池袋線と新宿線の都心側どうしや、多摩川線、京成の松戸線と本線、東武の東上線と伊勢崎線の間など。
 TWICE = {
     *((Jr, y) for y in COMPANIES if y not in (Jr, metro)),
     (seibu, Jr),
     (seibu, metro),
     (seibu, toei),
     (keisei, Jr),
+    (tobu, Jr),
+    (tobu, metro),
+    (tobu, keisei),
 }
 
 # 会社の順番。間の会社は、前後の会社と乗り継げる。

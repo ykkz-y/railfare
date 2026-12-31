@@ -5,6 +5,7 @@
 - 1つの会社に続けて乗る間は、1枚のきっぷとして計算する。遠回りしても運賃の計算に使う経路は
   変わらない会社(DETOUR)では、指定した駅を通る遠回りの経路にも、同じ額で乗れる。
 - 1枚のきっぷでは、同じ駅を2回通れない。来た道を戻るときは、通る駅できっぷを分ける。
+  JR東日本の、分岐駅を通り過ぎて戻れる特例(turnback.py)に合うときだけは、分けなくてよい。
 - 途中で降りる駅では、きっぷが終わる。降りる駅で区間に分けて、別々に計算する。
   次の区間は、名前の違う近くの駅(nearby)まで歩いて、そこから乗ってもよい。
 - 会社の間の乗り継ぎは、指定した駅と駅の間でそれぞれ2回まで。
@@ -18,13 +19,14 @@ from functools import cache
 from itertools import count, pairwise, product
 from operator import add, sub
 
-from . import metro, routes, seibu, toei, tokyu
+from . import metro, routes, seibu, tobu, toei, tokyu
 from .blocks import Blocks
 from .fare import Step, station_name
 from .lines import Section
 from .routes import Route
 from .subway import half_rounded_up
-from .transfer import COMPANIES, LABELS, NAMES, Jr, TransferFare, rides, stop_name
+from .transfer import COMPANIES, LABELS, NAMES, PLACES, Jr, TransferFare, rides, stop_name
+from .turnback import Turn, plans
 from .two_transfers import LINKS, Leg, connects, linked_companies, together
 
 MAX_WAYPOINTS = 5
@@ -37,18 +39,8 @@ MAX_STEPS = 300  # 遠回りの経路を探すのをあきらめるまでの回�
 FEW_STEPS = 40  # 候補が多いときに、後の方の候補にかける回数
 MORE_CHECKED = 20000  # 1つ答えが出た後、次の答えが出ないまま、いくつまで調べるか
 MORE_TRIED = 600  # そのうち、遠回りの候補をいくつまで調べるか
-GIVE_UP = 15  # 乗る駅と降りる駅を変えて、同じ途中の駅の並びを何回試して通れなければあきらめるか
-CAREFUL = 80  # 遠回りの候補のうち、安い方からいくつまで MAX_STEPS をかけて調べるか
-
-# 名前は同じでも場所が違う駅の、区別した呼び名 → (駅名, JR東日本の駅か)
-PLACES = {
-    "入谷(相模線)": ("入谷", True),
-    "入谷(日比谷線)": ("入谷", False),
-    "小川町(八高線)": ("小川町", True),
-    "小川町(新宿線)": ("小川町", False),
-    "大和(水戸線)": ("大和", True),
-    "大和(小田急・相鉄)": ("大和", False),
-}
+GIVE_UP = 30  # 乗る駅と降りる駅を変えて、同じ途中の駅の並びを何回試して通れなければあきらめるか
+CAREFUL = 150  # 遠回りの候補のうち、安い方からいくつまで MAX_STEPS をかけて調べるか
 
 # 運賃の計算に使う経路と違う経路に乗れる決まり。ない会社では、遠回りの経路を答えない。
 DETOUR = {
@@ -57,9 +49,10 @@ DETOUR = {
     toei: "第56条の2第1項",
     seibu: "第159条・第160条",
     tokyu: "公式サイト「運賃について」",
+    tobu: "第159条・第159条の2",
 }
 
-Point = tuple[str, bool | None]  # 駅名と、JR東日本の駅か(None は区別しない)
+Point = tuple[str, tuple | None]  # 駅名と、その駅がある会社(None は区別しない)
 
 
 # ---- 改札を出る乗り換えの制限 ----
@@ -148,6 +141,13 @@ def fare_path(company, a: str, b: str) -> tuple[str, ...]:
 
 def may_ride(company, points: tuple[str, ...]) -> bool:
     """1枚のきっぷで points を順に通れる見込みがあるか。False なら、必ず通れない。"""
+    if may_pass(company, points):
+        return True
+    return company is Jr and any(may_pass(company, plan.points) for plan in plans(points))
+
+
+def may_pass(company, points: tuple[str, ...]) -> bool:
+    """同じ駅を2回通らずに、points を順に通れる見込みがあるか。False なら、必ず通れない。"""
     if len(points) == 2:
         return True
     if company not in DETOUR:
@@ -293,8 +293,56 @@ def reverse_chain(chain: tuple | None) -> tuple | None:
     return chain and tuple((line, b, a) for line, a, b in reversed(chain))
 
 
+@dataclass(frozen=True)
+class Turned:
+    """分岐駅を通り過ぎて戻る特例を使う経路。"""
+
+    turn: Turn
+    end: str  # 折り返す駅
+    base: Route  # 行き過ぎた分を除いた経路
+    route: Route
+
+
+@cache
+def turned(points: tuple[str, ...], steps: int = MAX_STEPS) -> Turned | None:
+    """points を順に通り、分岐駅を通り過ぎて戻る、いちばん短い経路。なければ None。"""
+    found = []
+    for plan in plans(points):
+        base = may_pass(Jr, plan.points) and ride_once(Jr, plan.points, steps)
+        if not base or not plan.fits(path(base)):
+            continue
+        turn = plan.turn
+        line = routes.LINE[turn.line]
+        beyond = (turn.junction, *turn.beyond(plan.end))
+        there = [(line, a, b) for a, b in pairwise(beyond)]
+        edges = [(s.line, a, b) for s in base for a, b in pairwise(s.path)]
+        i = next((k for k, edge in enumerate(edges) if edge[1] == turn.junction), len(edges))
+        route = (
+            *routes.to_route([*edges[:i], *there]),
+            *routes.to_route([*((line, b, a) for _, a, b in reversed(there)), *edges[i:]]),
+        )
+        found.append(Turned(turn, plan.end, base, route))
+    return min(found, key=lambda way: (route_km(way.route), way.turn.passing), default=None)
+
+
+def route_km(route: Route):
+    return sum(section.distance for section in route)
+
+
 @cache
 def ride(company, points: tuple[str, ...], steps: int = MAX_STEPS) -> Route | None:
+    """1枚のきっぷで points の駅を順に通る、いちばん短い経路。なければ None。"""
+    way = turned(points, steps) if company is Jr else None
+    if way is None:
+        return ride_once(company, points, steps)
+    if float(route_km(way.route)) <= shortest(company, points):
+        return way.route
+    once = ride_once(company, points, steps)
+    return way.route if once is None or route_km(way.route) < route_km(once) else once
+
+
+@cache
+def ride_once(company, points: tuple[str, ...], steps: int = MAX_STEPS) -> Route | None:
     """points の駅を順に通り、同じ駅を2回通らない、いちばん短い経路。なければ None。"""
     origin, destination = points[0], points[-1]
     plain = company.station_fare(origin, destination).route
@@ -303,7 +351,7 @@ def ride(company, points: tuple[str, ...], steps: int = MAX_STEPS) -> Route | No
     passed = path(plain)
     if [s for s in passed if s in points] == list(points):
         return plain
-    if company not in DETOUR or len(set(points)) < len(points) or not may_ride(company, points):
+    if company not in DETOUR or len(set(points)) < len(points) or not may_pass(company, points):
         return None
     found, finished = explore(company, points, 1, steps)
     if not finished:
@@ -517,8 +565,15 @@ class Ride:
         return self.leg[0].station_fare(*self.leg[1:])
 
     @property
+    def turned(self) -> Turned | None:
+        """分岐駅を通り過ぎて戻る特例を使うなら、その内容。"""
+        way = turned(self.points, self.steps) if self.leg[0] is Jr else None
+        return way if way and way.route == self.route else None
+
+    @property
     def detours(self) -> bool:
-        return path(self.route) != path(self.fare.route)
+        way = self.turned
+        return path(way.base if way else self.route) != path(self.fare.route)
 
 
 @dataclass(frozen=True)
@@ -588,8 +643,8 @@ def split_tickets(legs: tuple[Leg, ...]) -> tuple[int, tuple[int, ...]]:
 
 
 def serves(company, point: Point) -> bool:
-    station, jr = point
-    return station in company.STATIONS and (jr is None or jr == (company is Jr))
+    station, owners = point
+    return station in company.STATIONS and (owners is None or company in owners)
 
 
 def as_point(name: str) -> Point:
@@ -615,10 +670,8 @@ def nearby(point: Point) -> tuple[Point, ...]:
         )
         if name != station
     }
-    shared = {name for name, _ in PLACES.values()}
-    return tuple(
-        sorted({(name, company is Jr if name in shared else None) for company, name in found}, key=lambda p: p[0])
-    )
+    owners = {(name, company): group for name, group in PLACES.values() for company in group}
+    return tuple(sorted({(name, owners.get((name, company))) for company, name in found}, key=lambda p: p[0]))
 
 
 def distances_everywhere(goal: str) -> dict[tuple[object, str], int]:
@@ -1124,6 +1177,14 @@ def build(rides_: tuple[Ride, ...]) -> WaypointFare:
                 f"{'・'.join(r.points[1:-1])}を通る {km} km の経路に乗れる"
             )
             steps.append(Step(f"{label} {DETOUR[r.leg[0]]}", text))
+        if way := r.turned:
+            turn = way.turn
+            when = f"{turn.junction}を通過する列車に乗るときは、" if turn.passing else ""
+            text = (
+                f"{when}{turn.junction}を通り過ぎて{way.end}で折り返しても、"
+                f"{turn.junction}〜{way.end}の間で改札を出なければ、行き過ぎた分の運賃はかからない"
+            )
+            steps.append(Step(f"{label} {turn.article}", text))
         if i - 1 in pairs:
             one, two = rides_[i - 1], r
             yen, child, discounts = pair_fare(one.leg, two.leg)
@@ -1173,6 +1234,12 @@ def note(rides_: tuple[Ride, ...]) -> str:
     inside = [point for r in rides_ for point in r.points[1:-1]]
     if inside:
         text += f"{'・'.join(inside)}では改札の外に出られません(出ると、そこまでの運賃がかかります)。"
+    for r in rides_:
+        if (way := r.turned) and way.turn.passing:
+            text += (
+                f"{way.turn.junction}を通過する列車で{way.end}まで行って折り返すときだけの額です。"
+                f"{way.turn.junction}に止まる列車どうしなら、{way.turn.junction}で乗り換えてください。"
+            )
     companies = [r.leg[0] for r in rides_]
     if any(companies[i : i + 3] == [Jr, metro, Jr] for i in range(len(companies))):
         text += "JR・東京メトロ・JRの通しのきっぷがある区間では、もっと安いことがあります。"

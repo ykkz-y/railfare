@@ -2,12 +2,14 @@
 
 from . import fare, routes, transfer, two_transfers
 from .fare import Fare, station_name
+from .transfer import PLACES
 
 # 名前は同じでも、会社によって場所が違う駅。
 DIFFERENT_PLACES = {
     "入谷": "入谷は、JR東日本(相模線)と東京メトロ(日比谷線)で場所が違う、別の駅です。",
-    "小川町": "小川町は、JR東日本(八高線)と都営地下鉄(新宿線)で場所が違う、別の駅です。",
+    "小川町": "小川町は、JR東日本(八高線)・東武鉄道(東上線)と都営地下鉄(新宿線)で場所が違う、別の駅です。",
     "大和": "大和は、JR東日本(水戸線)と小田急電鉄・相模鉄道で場所が違う、別の駅です。",
+    "霞ケ関": "霞ケ関は、東京メトロと東武鉄道(東上線)で場所が違う、別の駅です。",
 }
 
 MAX_TRANSFERS = 3
@@ -47,13 +49,13 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
         if station in DIFFERENT_PLACES:
             # 別の駅が2つあるので、どちらの駅の運賃も隠れないようにする。
             for found in transfers:
-                if uses_jr(found, end) not in {uses_jr(other, end) for other in [*fares, *shown]}:
+                if place(found, end) not in {place(other, end) for other in [*fares, *shown]}:
                     shown.append(found)
     found = [*fares, *shown]
 
     def places(fare: Fare) -> tuple[bool, ...]:
         """別の場所にある同じ名前の駅の、どちらを使うか。"""
-        return tuple(uses_jr(fare, end) for end in (0, 1) if pair[end] in DIFFERENT_PLACES)
+        return tuple(place(fare, end) for end in (0, 1) if pair[end] in DIFFERENT_PLACES)
 
     cheaper = [
         two
@@ -63,9 +65,18 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
     return sorted([*found, *cheaper[:MAX_TWO_TRANSFERS]], key=lambda fare: fare.yen)
 
 
-def uses_jr(found: Fare, end: int) -> bool:
-    """発駅(end が 0)か着駅(1)で乗り降りするのが、JR東日本の線か。"""
-    return found.route[-end].line in routes.LINES
+def place(found: Fare, end: int) -> str | None:
+    """発駅(end が 0)か着駅(1)が、同じ名前の駅のうちのどれか(PLACES の呼び名)。"""
+    section = found.route[-end]
+    station = section.destination if end else section.origin
+    for name, (shared, owners) in PLACES.items():
+        if shared == station and any(section.line in lines(company) for company in owners):
+            return name
+    return None
+
+
+def lines(company) -> tuple:
+    return routes.LINES if company is transfer.Jr else company.LINES
 
 
 def place_note(origin: str, destination: str) -> str:

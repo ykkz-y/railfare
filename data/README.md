@@ -113,9 +113,21 @@ JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[line
 - `kana`(読み)は元の資料になく、こちらで付けた。駅名の検索だけに使う
 - 距離の単位は km
 
+## tobu-distances.csv
+
+東武鉄道(東武ワールドスクウェア駅を除く)の、路線の端からの営業キロ(218行、205駅)。[tobu.py](../railfare/tobu.py) が読み込みます。
+
+- 元の資料: 東武鉄道が公開していた[旅客運賃表 付・営業キロ程](https://web.archive.org/web/20120316214756/http://www.tobu.co.jp/pdf/corporation/unchinTable.pdf)(PDF)。いまは公式サイトになく、Internet Archive に残る2012年3月16日の写しを使った
+- 「みなみ寄居」は[埼玉県が載せている営業キロの表](https://www.pref.saitama.lg.jp/documents/2461/eigyoukiro.pdf)の値
+- 取得日: 2026年12月31日
+- 埼玉県の表にある81駅と、いまの公式の路線の長さの合計(463.3 km)に一致することを確かめた。曳舟〜押上と小泉線は、旅客営業規則 第14条第2項の表とも一致した
+- 小泉線の距離は、第14条第2項で決められた運賃計算用のもので、実際の長さより 3.9 km 長い
+- `kana`(読み)は元の資料になく、こちらで付けた。駅名の検索だけに使う
+- 距離の単位は km
+
 ## station-positions.csv
 
-扱っている会社の駅の位置(1,128行。会社と駅名の組ごとに1行)。[railmap.py](../railfare/railmap.py) が、画面の路線図を描くために読み込みます。運賃の計算には使いません。
+扱っている会社の駅の位置(1,333行。会社と駅名の組ごとに1行)。[railmap.py](../railfare/railmap.py) が、画面の路線図を描くために読み込みます。運賃の計算には使いません。
 
 - 元の資料: 国土交通省 [国土数値情報(鉄道データ)](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html) 2025年度版(2025年12月31日時点)
 - 取得日: 2026年12月31日
@@ -126,4 +138,4 @@ JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[line
 
 ## station-layout.csv
 
-「模式図」の路線図での、駅の置き場所(1,015行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(30秒ほど)。
+「模式図」の路線図での、駅の置き場所(1,201行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(30秒ほど)。

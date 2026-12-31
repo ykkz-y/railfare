@@ -4,10 +4,11 @@ import random
 import unittest
 from itertools import pairwise
 
-from railfare import metro, seibu, toei
+from railfare import metro, seibu, station_fare, toei
 from railfare.blocks import Blocks
 from railfare.companies import company_fares
 from railfare.transfer import COMPANIES, Jr, rides
+from railfare.turnback import plans
 from railfare.waypoints import (
     GATES,
     Outlook,
@@ -260,8 +261,8 @@ class GettingOff(unittest.TestCase):
 
     def test_nearby(self):
         self.assertEqual(nearby(("八王子", None)), (("京王八王子", None),))
-        self.assertEqual(nearby(("小川町", True)), ())  # 八高線の駅
-        self.assertIn(("小川町", False), nearby(("淡路町", None)))
+        self.assertEqual(nearby(as_point("小川町(八高線・東上線)")), ())
+        self.assertIn(as_point("小川町(新宿線)"), nearby(("淡路町", None)))
 
     def test_counts(self):
         for names, stops in ((["新宿", "八王子", "渋谷"], [1]), (["池袋", "上野", "押上", "横浜"], [2])):
@@ -275,11 +276,74 @@ class GettingOff(unittest.TestCase):
                 waypoint_fares(["新宿", "八王子", "渋谷"], stops)
 
 
+class TurningBack(unittest.TestCase):
+    """分岐駅を通り過ぎて戻る特例(旅客営業規則 第160条の2・第160条の4)。"""
+
+    def check(self, names, plain, article):
+        """1枚のきっぷで乗れて、行き過ぎた分がかからない。"""
+        for way in (names, names[::-1]):
+            with self.subTest(way=way):
+                fares = [f for f in waypoint_fares(way) if f.company == "JR東日本"]
+                self.assertEqual((fares[0].tickets, fares[0].yen), (1, station_fare(*plain).yen))
+                self.assertIn(f"JR {article}", [step.article for step in fares[0].steps])
+                stops = [stop for section in fares[0].route for stop in section.path]
+                self.assertIn(way[1], stops)
+        return fares[0]
+
+    def test_branch(self):
+        for names, plain in (
+            (["西日暮里", "上野", "三河島"], ("西日暮里", "三河島")),
+            (["西日暮里", "東京", "松戸"], ("西日暮里", "松戸")),
+            (["鶯谷", "上野", "尾久"], ("鶯谷", "尾久")),
+            (["西大井", "大崎", "田町"], ("西大井", "田町")),
+            (["鶴見", "横浜", "新川崎"], ("鶴見", "新川崎")),
+            (["菊名", "横浜", "武蔵中原"], ("菊名", "武蔵中原")),
+        ):
+            fare = self.check(names, plain, "第160条の2")
+            self.assertNotIn("通過する列車", fare.route_note)
+
+    def test_passing_trains(self):
+        for names, plain, junction in (
+            (["品川", "横浜", "菊名"], ("品川", "菊名"), "東神奈川"),
+            (["上野", "東京", "御茶ノ水"], ("上野", "御茶ノ水"), "神田"),
+            (["渋谷", "新宿", "四ツ谷"], ("渋谷", "四ツ谷"), "代々木"),
+            (["本庄", "高崎", "群馬藤岡"], ("本庄", "群馬藤岡"), "倉賀野"),
+        ):
+            fare = self.check(names, plain, "第160条の4")
+            self.assertIn(f"{junction}を通過する列車", fare.route_note)
+
+    def test_not_covered(self):
+        """特例の区間の外まで行ったときと、改札を出て降りたときは使えない。"""
+        for names, stops in (
+            (["西日暮里", "新橋", "三河島"], ()),
+            (["品川", "桜木町", "菊名"], ()),
+            (["品川", "横浜", "菊名"], (1,)),
+            (["西日暮里", "上野", "赤羽"], ()),
+        ):
+            with self.subTest(names=names):
+                for fare in waypoint_fares(names, stops):
+                    self.assertFalse([s for s in fare.steps if "第160条" in s.article])
+
+    def test_plans(self):
+        self.assertEqual(plans(("品川", "菊名")), ())
+        # 東神奈川に止まるなら、「通過する列車に乗るとき」ではない。
+        found = plans(("品川", "東神奈川", "横浜", "菊名"))
+        self.assertFalse([plan for plan in found if plan.turn.passing])
+
+    def test_sections(self):
+        """同じ路線で折り返すときも、行きと帰りが別の区間になる。"""
+        fare = waypoint_fares(["品川", "横浜", "菊名"])[0]
+        self.assertEqual(
+            [(s.origin, s.destination) for s in fare.route],
+            [("品川", "横浜"), ("横浜", "東神奈川"), ("東神奈川", "菊名")],
+        )
+
+
 class Order(unittest.TestCase):
     def test_outlook(self):
         """残りの額の見積もりが、実際にかかる額より高くならない。"""
         rng = random.Random(8)
-        stations = sorted(set().union(*(company.STATIONS for company in COMPANIES)) - {"入谷", "小川町", "大和"})
+        stations = sorted(set().union(*(company.STATIONS for company in COMPANIES)) - {"入谷", "小川町", "大和", "霞ケ関"})
         for _ in range(25):
             points = [as_point(name) for name in rng.sample(stations, 4)]
             outlook = Outlook(points)

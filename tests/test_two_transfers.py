@@ -3,7 +3,7 @@
 import unittest
 
 from railfare import company_fares, metro, seibu, station_fare, toei, tokyu
-from railfare.transfer import SUBWAY_DISCOUNT, Jr, TransferFare
+from railfare.transfer import SUBWAY_DISCOUNT, Jr, TransferFare, rides
 from railfare.two_transfers import (
     COMPANIES,
     TWICE,
@@ -58,7 +58,7 @@ class TwoTransfers(unittest.TestCase):
     def test_no_jr_metro_jr(self):
         """前後のJRを通算する区間の公式の資料がないので、答えに入れない。"""
         for fare in station_fares("三鷹", "船橋", 1000):
-            self.assertNotIn("東京メトロ", fare.company)
+            self.assertNotEqual("JR東日本・東京メトロ・JR東日本", fare.company)
 
     def test_shown_only_when_cheaper(self):
         for pair in (("川越", "六本木"), ("天王台", "練馬"), ("鎌倉", "幕張"), ("渋谷", "光が丘")):
@@ -84,9 +84,6 @@ class TwoTransfers(unittest.TestCase):
             frozenset((metro, Jr)): 30,
             frozenset((tokyu, Jr)): 0,
         }.get(frozenset((company, middle)), 20)
-
-        def rides(one, a, b):
-            return a != b and b not in one.linked(a)
 
         def yen(one, a, b):
             return one.station_fare(a, b).yen
@@ -118,6 +115,11 @@ class TwoTransfers(unittest.TestCase):
         # 多摩川線は、西武のほかの線とつながっていない。
         found = company_fares("所沢", "是政")
         self.assertIn("西武鉄道・JR東日本・西武鉄道", {f.company for f in found})
+
+    def test_tobu_twice(self):
+        """東武の東上線と伊勢崎線はつながっていないので、JRか東京メトロをはさむ。"""
+        companies = {f.company for f in company_fares("大山", "五反野")}
+        self.assertTrue(companies & {"東武鉄道・JR東日本・東武鉄道", "東武鉄道・東京メトロ・東武鉄道"})
 
     def test_tokyu(self):
         """東急を含む経路。連絡きっぷの割引は、続けて乗る2社の1か所だけに使う。"""

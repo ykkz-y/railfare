@@ -1,7 +1,7 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
 COMPANIES にある会社のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
-小田急・京王・西武・京成・相鉄の乗り継ぎ駅と割引の表は private_links.py にある。
+小田急・京王・西武・京成・相鉄・東武の乗り継ぎ駅と割引の表は private_links.py にある。
 """
 
 from dataclasses import dataclass
@@ -18,6 +18,7 @@ from . import (
     routes,
     seibu,
     sotetsu,
+    tobu,
     toei,
     tokyu,
 )
@@ -39,7 +40,7 @@ class Jr:
 
 
 # 会社の順番。乗り継ぎの会社名は、乗る向きによらずこの順に並べる。
-COMPANIES = (Jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu)
+COMPANIES = (Jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu, tobu)
 LABELS = {
     Jr: "JR",
     metro: "メトロ",
@@ -51,6 +52,7 @@ LABELS = {
     seibu: "西武",
     keisei: "京成",
     sotetsu: "相鉄",
+    tobu: "東武",
 }
 NAMES = {
     Jr: "JR東日本",
@@ -63,6 +65,7 @@ NAMES = {
     seibu: "西武鉄道",
     keisei: "京成電鉄",
     sotetsu: "相模鉄道",
+    tobu: "東武鉄道",
 }
 # 会社の記号(private_links.py で使う)。
 KEYS = {
@@ -76,6 +79,7 @@ KEYS = {
     "seibu": seibu,
     "keisei": keisei,
     "sotetsu": sotetsu,
+    "tobu": tobu,
 }
 
 # ---- 乗り継げる駅 ----
@@ -405,7 +409,9 @@ def through(
         return yen, child, [Step("営業のご案内 12", text)], True
     article, table = DISCOUNT_TABLES.get((first, second), ("", ()))
     for a_ends, stop, b_ends, discount in table:
-        if a in a_ends and a_stop == stop and b in b_ends:
+        # 押上のように、同じ駅のほかに歩いて乗り換える駅もあるときは、同じ駅での乗り継ぎだけ。
+        away = b_stop != stop and stop in second.STATIONS and (stop, stop) in LINKED_PAIRS[first, second]
+        if a in a_ends and a_stop == stop and b in b_ends and not away:
             yen, child = yen - discount, child - CHILD_DISCOUNT
             text = (
                 f"乗継割引 大人 {discount} 円引き = {yen} 円、"
@@ -479,6 +485,22 @@ KINDS = (
         for (a, b), connections in private_links.CONNECTIONS.items()
     ),
 )
+
+LINKED_PAIRS = {(first, second): connections for _, first, second, connections in KINDS}
+
+# ---- 名前は同じでも場所が違う駅 ----
+
+# 区別した呼び名 → (駅名, その駅がある会社)
+PLACES = {
+    "入谷(相模線)": ("入谷", (Jr,)),
+    "入谷(日比谷線)": ("入谷", (metro,)),
+    "小川町(八高線・東上線)": ("小川町", (Jr, tobu)),
+    "小川町(新宿線)": ("小川町", (toei,)),
+    "大和(水戸線)": ("大和", (Jr,)),
+    "大和(小田急・相鉄)": ("大和", (odakyu, sotetsu)),
+    "霞ケ関(メトロ)": ("霞ケ関", (metro,)),
+    "霞ケ関(東上線)": ("霞ケ関", (tobu,)),
+}
 
 
 def station_fares(origin: str, destination: str) -> list[TransferFare]:

@@ -1,4 +1,4 @@
-"""小田急・京王・西武・京成・相鉄の運賃と、乗り継ぎの表。
+"""小田急・京王・西武・京成・相鉄・東武の運賃と、乗り継ぎの表。
 
 金額と距離は、各社の公式の運賃表・営業キロ程表・旅客営業規則から写した値。
 """
@@ -6,7 +6,7 @@
 import unittest
 from decimal import Decimal
 
-from railfare import company_fares, keio, keisei, odakyu, private_links, seibu, sotetsu
+from railfare import company_fares, keio, keisei, odakyu, private_links, seibu, sotetsu, tobu
 from railfare.companies import place_note
 from railfare.transfer import KEYS, LABELS, Jr, station_fares
 
@@ -20,6 +20,9 @@ class Lengths(unittest.TestCase):
             (sotetsu, "42.2", 27),
             (odakyu, "120.7", 70),
             (keisei, "134.9", 87),
+            # 公式の路線の長さは 463.3 km。押上〜曳舟の 1.3 km と、小泉線の運賃計算用のキロ程
+            # (第14条第2項)の増える分 3.9 km を足す。
+            (tobu, "468.5", 205),
         ):
             with self.subTest(company=LABELS[company]):
                 self.assertEqual(
@@ -103,6 +106,40 @@ class Fares(unittest.TestCase):
             ),
         )
 
+    def test_tobu(self):
+        self.check(
+            tobu,
+            (
+                ("浅草", "とうきょうスカイツリー", "1.1", 160, 80),
+                ("浅草", "北千住", "7.1", 210, 110),
+                ("北千住", "春日部", "28.2", 430, 220),
+                ("浅草", "東武日光", "135.5", 1400, 700),
+                ("浅草", "伊勢崎", "114.5", 1230, 620),
+                ("押上", "北千住", "6.0", 180, 90),
+                ("大宮", "船橋", "62.7", 830, 420),
+                ("池袋", "寄居", "75.0", 920, 460),
+                ("池袋", "越生", "51.5", 750, 380),
+                ("館林", "太田", "20.1", 380, 190),
+            ),
+        )
+
+    def test_tobu_oshiage(self):
+        """第16条の2: 浅草の側と押上の間は、曳舟で来た道を戻るので、分けて計算する(第68条)。"""
+        self.check(
+            tobu,
+            (
+                ("とうきょうスカイツリー", "押上", "2.6", 320, 160),
+                ("浅草", "押上", "3.7", 320, 160),
+                ("曳舟", "押上", "1.3", 160, 80),
+                ("亀戸", "押上", "4.7", 180, 90),
+            ),
+        )
+
+    def test_tobu_separate_line(self):
+        """東上線は、東武のほかの線とつながっていない。"""
+        with self.assertRaisesRegex(ValueError, "つながっていません"):
+            tobu.station_fare("池袋", "浅草")
+
     def test_keisei(self):
         self.check(
             keisei,
@@ -166,6 +203,13 @@ class Links(unittest.TestCase):
             ("京急電鉄と相模鉄道", "戸部", "平沼橋", "横浜", 20),
             ("小田急電鉄と相模鉄道", "長後", "ゆめが丘", "湘南台", 20),
             ("東京メトロと京成電鉄", "上野", "京成曳舟", "押上", 0),
+            ("JR東日本と東武鉄道", "錦糸町", "小村井", "亀戸", 10),
+            ("東京メトロと東武鉄道", "住吉", "曳舟", "押上", 20),
+            ("東京メトロと東武鉄道", "住吉", "曳舟", "押上(とうきょうスカイツリー)", 0),
+            ("東京メトロと東武鉄道", "三ノ輪", "五反野", "北千住", 20),
+            ("都営地下鉄と東武鉄道", "蔵前", "東向島", "浅草", 20),
+            ("西武鉄道と東武鉄道", "椎名町", "大山", "池袋", 20),
+            ("京成電鉄と東武鉄道", "町屋", "堀切", "京成関屋(牛田)", 20),
         ):
             with self.subTest(company=company):
                 fare = next(
@@ -185,6 +229,12 @@ class Links(unittest.TestCase):
                     fare.child_yen, a.child_yen + b.child_yen - (10 if discount else 0)
                 )
                 self.assertEqual(fare.special, bool(discount))
+
+    def test_different_kasumigaseki(self):
+        """霞ケ関は、東京メトロと東上線で別の駅。どちらの運賃も出す。"""
+        self.assertIn("東上線", place_note("霞ケ関", "池袋"))
+        companies = {fare.company for fare in company_fares("霞ケ関", "池袋")}
+        self.assertLessEqual({"東京メトロ", "東武鉄道"}, companies)
 
     def test_different_yamato(self):
         """大和は、JR水戸線と小田急・相鉄で別の駅。どちらの運賃も出す。"""

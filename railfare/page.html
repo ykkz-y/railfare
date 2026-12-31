@@ -405,8 +405,8 @@ const map = (() => {
   let data = { stations: {}, lines: [], walks: [] }, segments = [], list = [];
   let view = { x: 0, y: 0, k: 40 }, size = { w: 0, h: 0 };
   let marks = [], route = [], onFoot = [], onRoute = new Set(), hover = null, frame = 0, widths = new Map();
-  const INITIAL = { plain: 7.8, real: 7 };  // 初めに見せる範囲(中心からの、図の上の距離)
-  const MIDDLE = { plain: [-6, 0], real: [0, 0] };  // 初めに真ん中に置く場所
+  const INITIAL = { plain: 9.2, real: 7 };  // 初めに見せる範囲(中心からの、図の上の距離)
+  const MIDDLE = { plain: [-5, -1.6], real: [0, 0] };  // 初めに真ん中に置く場所
   const NOTES = {
     plain: "点線は、歩いて乗り換える駅どうしです。駅の間隔と線の向きをそろえた図で、実際の距離や方角とは異なります。",
     real: "点線は、歩いて乗り換える駅どうしです。駅の位置は実際の配置に基づきますが、都心を広げ、郊外を縮めています。",
@@ -483,7 +483,7 @@ const map = (() => {
     const xs = points.map((s) => s.x), ys = points.map((s) => s.y);
     const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const k = Math.min((size.w - margin * 2) / Math.max(r - l, .1), (size.h - margin * 2) / Math.max(b - t, .1));
-    view = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(Math.max(k, 6), 80) };
+    view = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(Math.max(k, 4), 80) };
     redraw();
   }
 
@@ -623,7 +623,7 @@ const map = (() => {
   }
 
   function zoom(rate, x = size.w / 2, y = size.h / 2) {
-    const k = Math.min(Math.max(view.k * rate, 6), 220);
+    const k = Math.min(Math.max(view.k * rate, 4), 220);
     view = { x: view.x + (x - size.w / 2) * (1 / view.k - 1 / k), y: view.y + (y - size.h / 2) * (1 / view.k - 1 / k), k };
     redraw();
   }

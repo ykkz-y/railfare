@@ -10,8 +10,8 @@ from functools import cache
 from pathlib import Path
 
 from . import routes
-from .transfer import COMPANIES, KEYS, NAMES, Jr
-from .waypoints import CHANGES, PLACES
+from .transfer import COMPANIES, KEYS, NAMES, PLACES, Jr
+from .waypoints import CHANGES
 
 POSITIONS_CSV = Path(__file__).parent.parent / "data" / "station-positions.csv"
 LAYOUT_CSV = Path(__file__).parent.parent / "data" / "station-layout.csv"
@@ -45,14 +45,15 @@ COMPANY_COLORS = {
     "seibu": "#d9a400",
     "keisei": "#2f58a8",
     "sotetsu": "#e07b2a",
+    "tobu": "#4a56a6",
 }
 KEY = {company: key for key, company in KEYS.items()}
-PLACE_NAMES = {place: name for name, place in PLACES.items()}
+PLACE_NAMES = {(station, company): name for name, (station, owners) in PLACES.items() for company in owners}
 
 
 def place(station: str, company) -> str:
     """路線図の上の駅の呼び名。同じ名前で場所の違う駅は、「大和(水戸線)」のように区別する。"""
-    return PLACE_NAMES.get((station, company is Jr), station)
+    return PLACE_NAMES.get((station, company), station)
 
 
 def company_lines(company):
