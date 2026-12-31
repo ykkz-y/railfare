@@ -16,6 +16,7 @@ from . import metro
 from .companies import fares_with_walks, place_note
 from .fare import Fare
 from .faremap import cheapest_from
+from .ic import IcFare, ic_fare
 from .railmap import company_lines, place, railmap, walks
 from .transfer import COMPANIES, LABELS, NAMES, PLACES
 from .waypoints import prepare, waypoint_fares
@@ -125,8 +126,19 @@ def as_dict(fare: Fare) -> dict:
             }
             for s in fare.route
         ],
-        "steps": [{"article": step.article, "text": step.text} for step in fare.steps],
+        "steps": steps_of(fare),
+        "ic": ic_dict(fare),
     }
+
+
+def steps_of(fare: Fare | IcFare) -> list[dict]:
+    return [{"article": step.article, "text": step.text} for step in fare.steps]
+
+
+def ic_dict(fare: Fare) -> dict | None:
+    """同じ経路に IC カードで乗るときの運賃。まだ計算できない会社なら None。"""
+    ic = ic_fare(fare)
+    return ic and {"adult": ic.yen, "child": ic.child_yen, "rulebook": ic.rulebook, "steps": steps_of(ic)}
 
 
 def fares_through(origin: str, middle: list[tuple[str, bool]], destination: str) -> list[Fare]:

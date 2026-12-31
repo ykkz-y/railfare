@@ -114,6 +114,10 @@ section + section { margin-top: 2.5rem; }
 .fares { background: var(--ticket); display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 3rem; padding: 1rem 1.5rem; margin: 0; }
 .fares div { display: flex; align-items: baseline; gap: .75rem; }
 .fares dd { margin: 0; font-weight: 700; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.fares.ic { margin-top: 2px; }
+.fares[hidden] { display: none; }
+.fares.ic dd { font-size: 1.4rem; }
+#ic-rules { margin-top: 2rem; }
 .fares .adult dd { font-size: 3rem; line-height: 1.2; }
 .company { margin: 0 0 .5rem; font-weight: 700; }
 .caution { margin: 0 0 1rem; padding: .6rem 1rem; border-left: .4rem solid var(--mark); font-weight: 700; }
@@ -241,6 +245,8 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <p class="caution" id="place-note" hidden></p>
       <p class="company" id="company"></p>
       <dl class="fares" id="fares"></dl>
+      <dl class="fares ic" id="ic-fares"></dl>
+      <p class="note" id="ic-note">ICカードの運賃は、この経路ではまだ計算できません。</p>
       <p class="note" id="student-note"></p>
     </section>
     <section>
@@ -252,6 +258,10 @@ footer { margin-top: 1rem; font-size: .9rem; }
     <section>
       <h2 id="rulebook"></h2>
       <dl class="steps" id="steps"></dl>
+      <div id="ic-rules">
+        <h2 id="ic-rulebook"></h2>
+        <dl class="steps" id="ic-steps"></dl>
+      </div>
     </section>
   </div>
   </div>
@@ -968,6 +978,12 @@ function detail(fare) {
   };
   $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
   if (fare.student) $("fares").append(price("学割", fare.student));
+  $("ic-fares").hidden = $("ic-rules").hidden = !fare.ic;
+  $("ic-note").hidden = !!fare.ic;
+  if (fare.ic) {
+    $("ic-fares").replaceChildren(price("IC 大人", fare.ic.adult), price("IC 小児", fare.ic.child));
+    $("ic-rulebook").textContent = `ICカードの計算の根拠(${fare.ic.rulebook})`;
+  }
   const companies = new Set(fare.legs.map((leg) => leg.company));
   $("company").textContent = companies.size > 1 ? `${companies.size}社を乗り継ぐ運賃の合計` : `${fare.legs[0].company}のきっぷ`;
   $("rulebook").textContent = `計算の根拠(${fare.rulebook})`;
@@ -981,11 +997,13 @@ function detail(fare) {
   });
   $("path").replaceChildren(...stops);
   map.trace(fare.sections.map((s) => s.stops), fare.walks.map((w) => w.places));
-  $("steps").replaceChildren(...fare.steps.map((step) => {
+  const rules = (steps) => steps.map((step) => {
     const div = el("div");
     div.append(el("dt", step.article), el("dd", step.text));
     return div;
-  }));
+  });
+  $("steps").replaceChildren(...rules(fare.steps));
+  $("ic-steps").replaceChildren(...rules(fare.ic?.steps ?? []));
 }
 
 $("form").addEventListener("submit", (e) => e.preventDefault());

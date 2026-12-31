@@ -274,6 +274,7 @@ TOKYU_KEIKYU_DISCOUNTS = (({"白楽", "東白楽", "反町"}, "横浜", KEIKYU_Y
 class TransferFare(Fare):
     child: int = 0
     special: bool = False  # 特定の区間だけの割引か特例がある
+    parts: tuple[Fare, ...] = ()  # 会社ごとの運賃(乗る順)。1回の乗り継ぎだけに入る
 
     student_note = "乗り継ぎの学割は計算していません。"
 
@@ -500,6 +501,7 @@ def transfer_fare(kind, first, second, a: str, a_stop: str, b_stop: str, b: str,
         a_fare.route + b_fare.route if forward else b_fare.route + a_fare.route,
         child=child,
         special=special,
+        parts=tuple(part for _, part in parts),
     )
 
 
