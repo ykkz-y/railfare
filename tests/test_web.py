@@ -74,6 +74,15 @@ class Web(unittest.TestCase):
         self.assertEqual(fare["company"], "JR東日本")
         self.assertIn("八王子", [stop for s in fare["sections"] for stop in s["stops"]])
 
+    def test_stop_and_via_keep_the_order(self):
+        query = [("from", "新宿"), ("stop", "八王子"), ("via", "町田"), ("to", "横浜")]
+        port = self.server.server_address[1]
+        with urlopen(f"http://127.0.0.1:{port}/api/fares?{urlencode(query)}") as response:
+            fare = json.loads(response.read())["fares"][0]
+        self.assertIn("八王子で降りる", fare["via"])
+        stops = [stop for s in fare["sections"] for stop in s["stops"]]
+        self.assertLess(stops.index("八王子"), stops.index("町田"))
+
     def test_map(self):
         stations = json.loads(self.get("/api/map"))["stations"]
         fares = json.loads(self.get("/api/fares", **{"from": "大和", "to": "小山"}))["fares"]

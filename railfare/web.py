@@ -8,7 +8,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import lines, metro, routes
 from .companies import company_fares, place_note
@@ -60,10 +60,11 @@ def as_dict(fare: Fare) -> dict:
     }
 
 
-def fares_through(origin: str, via: list[str], destination: str) -> list[Fare]:
-    """via の駅を順に通る運賃。通る駅の指定がなければ、すべての会社の運賃を調べる。"""
-    if via or {origin, destination} & set(PLACES):
-        return waypoint_fares([origin, *via, destination])
+def fares_through(origin: str, middle: list[tuple[str, bool]], destination: str) -> list[Fare]:
+    """middle の駅(駅名と、そこで降りるか)を順に通る運賃。指定がなければ、すべての会社の運賃を調べる。"""
+    if middle or {origin, destination} & set(PLACES):
+        names = [origin, *(name for name, _ in middle), destination]
+        return waypoint_fares(names, [i for i, (_, stop) in enumerate(middle, 1) if stop])
     return company_fares(origin, destination)
 
 
@@ -80,7 +81,12 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query)
             try:
                 pair = query.get("from", [""])[0], query.get("to", [""])[0]
-                fares = fares_through(pair[0], query.get("via", []), pair[1])
+                fares = fares_through(
+                    pair[0],
+                    # via は改札を出ずに通る駅、stop は途中で降りる駅。並んでいる順に通る。
+                    [(name, key == "stop") for key, name in parse_qsl(url.query) if key in ("via", "stop")],
+                    pair[1],
+                )
             except ValueError as error:
                 self.reply_json(400, {"error": str(error)})
             else:

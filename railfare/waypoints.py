@@ -1,18 +1,20 @@
-"""通る駅を指定した経路の普通旅客運賃を計算する。
+"""途中の駅を指定した経路の普通旅客運賃を計算する。
 
-「ここから、ここを通って、ここまで」の経路を探し、必要なきっぷの額を足す。
+「ここから、ここを通って(ここで降りて)、ここまで」の経路を探し、必要なきっぷの額を足す。
 
 - 1つの会社に続けて乗る間は、1枚のきっぷとして計算する。遠回りしても運賃の計算に使う経路は
   変わらない会社(DETOUR)では、指定した駅を通る遠回りの経路にも、同じ額で乗れる。
 - 1枚のきっぷでは、同じ駅を2回通れない。来た道を戻るときは、通る駅できっぷを分ける。
+- 途中で降りる駅では、きっぷが終わる。降りる駅で区間に分けて、別々に計算する。
 - 会社の間の乗り継ぎは、指定した駅と駅の間でそれぞれ2回まで。
 """
 
 import heapq
 from collections import deque
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import cache
-from itertools import combinations, count, pairwise
+from itertools import combinations, count, pairwise, product
 
 from . import metro, routes, seibu, toei, tokyu
 from .fare import Step, station_name
@@ -23,6 +25,7 @@ from .transfer import COMPANIES, LABELS, NAMES, Jr, TransferFare, rides, stop_na
 from .two_transfers import LINKS, Leg, connects, together
 
 MAX_WAYPOINTS = 5
+DIRECT = "乗り継ぎなし"
 MAX_TRANSFERS = 2  # 指定した駅と駅の間で
 MAX_ROUTES = 3
 MAX_LABELS = 3  # 同じ駅に着く途中の経路を、安い順にいくつまで残すか
@@ -457,6 +460,8 @@ class WaypointFare(TransferFare):
     company: str = ""
     route_note: str = ""
     child_rule: str = ""
+    tickets: int = 1  # きっぷの枚数
+    remarks: str = ""  # route_note のうち、枚数のほかの注意
 
     rulebook = "それぞれの会社の規則"
 
@@ -682,20 +687,89 @@ def prepare() -> None:
 # ---- 答え ----
 
 
-def waypoint_fares(names: list[str]) -> list[WaypointFare]:
-    """乗る駅、通る駅、降りる駅を順に並べた names の運賃を、安い順に求める。"""
+def waypoint_fares(names: list[str], stops: Collection[int] = ()) -> list[WaypointFare]:
+    """乗る駅、途中の駅、降りる駅を順に並べた names の運賃を、安い順に求める。
+
+    stops は、途中の駅のうち、改札を出て降りる駅の番号(names の何番目か。乗る駅が 0)。
+    ほかの途中の駅は、改札を出ずに通る。降りる駅できっぷは終わるので、区間ごとに計算して足す。
+    """
     points = [as_point(name) for name in names]
-    if len(points) - 2 > MAX_WAYPOINTS:
-        raise ValueError(f"通る駅は {MAX_WAYPOINTS} つまでにしてください")
+    last = len(points) - 1
+    if last - 1 > MAX_WAYPOINTS:
+        raise ValueError(f"途中の駅は {MAX_WAYPOINTS} つまでにしてください")
+    if not all(0 < i < last for i in stops):
+        raise ValueError("途中で降りる駅は、乗る駅と降りる駅の間から選んでください")
     for a, b in pairwise(points):
         if a == b:
             raise ValueError(f"同じ駅が続いています: {a[0]}")
-    found = search(points)
-    if not found:
-        raise ValueError(
-            "この順に駅を通る経路が見つかりません。通る駅を減らすか、順番を変えてください"
-        )
-    return [build(rides_) for rides_ in found]
+    parts = []
+    for a, b in pairwise((0, *sorted(set(stops)), last)):
+        found = search(points[a : b + 1])
+        if not found:
+            raise ValueError(
+                f"{points[a][0]}から{points[b][0]}まで、この順に駅を通る経路が見つかりません。"
+                "途中の駅を減らすか、順番を変えてください"
+            )
+        parts.append([build(rides_) for rides_ in found])
+    if len(parts) == 1:
+        return parts[0]
+
+    joined = sorted(
+        (join(choice) for choice in product(*parts)),
+        key=lambda fare: (fare.yen, fare.tickets, fare.operating_km),
+    )
+    shown: list[WaypointFare] = []
+    for fare in joined:
+        if all(
+            fare.tickets < other.tickets or fare.operating_km < other.operating_km * 9 / 10
+            for other in shown
+        ):
+            shown.append(fare)
+    return shown[:MAX_ROUTES]
+
+
+def join(parts: tuple[WaypointFare, ...]) -> WaypointFare:
+    """途中で降りる駅で分けた区間を、1つの答えにまとめる。"""
+    steps: list[Step] = []
+    vias: list[str] = []
+    names: list[str] = []
+    for i, part in enumerate(parts):
+        origin, destination = part.route[0].origin, part.route[-1].destination
+        steps += [Step(f"{origin} → {destination}", f"{part.yen} 円"), *part.steps]
+        if part.via != DIRECT:
+            vias.append(part.via)
+        if i < len(parts) - 1:
+            vias.append(f"{destination}で降りる")
+        names += [name for name in part.company.split("・") if not names or names[-1] != name]
+    total = sum(part.yen for part in parts)
+    amounts = " + ".join(f"{part.yen} 円" for part in parts)
+    steps.append(Step("途中で降りる", f"降りた駅できっぷは終わるので、区間ごとの運賃を足す {amounts} = {total} 円"))
+    tickets = sum(part.tickets for part in parts)
+    remarks = "".join(dict.fromkeys(part.remarks for part in parts))
+    return WaypointFare(
+        total,
+        tuple(steps),
+        "、".join(vias),
+        sum(part.operating_km for part in parts),
+        tuple(section for part in parts for section in part.route),
+        child=sum(part.child for part in parts),
+        company="・".join(names),
+        route_note=f"きっぷを {tickets} 枚に分けて買うときの額です。{remarks}",
+        child_rule=child_rule(set(names)),
+        tickets=tickets,
+        remarks=remarks,
+    )
+
+
+def child_rule(names: set[str]) -> str:
+    """names は会社の名前。"""
+    if names == {NAMES[Jr]}:
+        rounding = "、10円未満切り捨て"
+    elif NAMES[Jr] in names:
+        rounding = "。10円未満は、JRは切り捨て、ほかの会社は切り上げ"
+    else:
+        rounding = "、10円未満切り上げ"
+    return f"きっぷごとに大人の半額{rounding}"
 
 
 def build(rides_: tuple[Ride, ...]) -> WaypointFare:
@@ -731,9 +805,7 @@ def build(rides_: tuple[Ride, ...]) -> WaypointFare:
 
     companies = [company for company, _, _ in legs]
     names = [NAMES[c] for i, c in enumerate(companies) if i == 0 or companies[i - 1] is not c]
-    jr = "。10円未満は、JRは切り捨て、ほかの会社は切り上げ" if Jr in companies else "、10円未満切り上げ"
-    if set(companies) == {Jr}:
-        jr = "、10円未満切り捨て"
+    remarks = note(rides_)
     return WaypointFare(
         total,
         tuple(steps),
@@ -742,8 +814,10 @@ def build(rides_: tuple[Ride, ...]) -> WaypointFare:
         tuple(section for r in rides_ for section in r.route),
         child=sum(child for _, _, child in tickets),
         company="・".join(names),
-        route_note=note(rides_, len(tickets)),
-        child_rule=f"きっぷごとに大人の半額{jr}",
+        route_note=(f"きっぷを {len(tickets)} 枚に分けて買うときの額です。" if len(tickets) > 1 else "") + remarks,
+        child_rule=child_rule(set(names)),
+        tickets=len(tickets),
+        remarks=remarks,
     )
 
 
@@ -753,13 +827,11 @@ def describe(rides_: tuple[Ride, ...]) -> str:
     for one, two in pairwise(rides_):
         name = stop_name(one.leg[2], two.leg[1])
         changes.append(f"{name}で折り返し" if one.leg[0] is two.leg[0] else f"{name}で乗り継ぎ")
-    return "、".join(changes) or "乗り継ぎなし"
+    return "、".join(changes) or DIRECT
 
 
-def note(rides_: tuple[Ride, ...], tickets: int) -> str:
+def note(rides_: tuple[Ride, ...]) -> str:
     text = ""
-    if tickets > 1:
-        text += f"きっぷを {tickets} 枚に分けて買うときの額です。"
     inside = [point for r in rides_ for point in r.points[1:-1]]
     if inside:
         text += f"{'・'.join(inside)}では改札の外に出られません(出ると、そこまでの運賃がかかります)。"

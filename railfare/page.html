@@ -50,7 +50,9 @@ button, input { font: inherit; color: inherit; }
 .vias { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; padding: .25rem 1.5rem 0; }
 .vias ol { display: contents; list-style: none; }
 .vias li.via { display: flex; align-items: center; border: 2px solid var(--mark); border-radius: 2rem; padding-left: .9rem; font-weight: 700; }
-.vias li.via button { border: 0; background: none; padding: .2rem .8rem .2rem .5rem; cursor: pointer; color: var(--soft); }
+.vias li.via.stop { background: var(--mark); }
+.vias li.via select { font: inherit; font-weight: 400; color: inherit; background: none; border: 0; padding: .2rem 0 .2rem .4rem; cursor: pointer; }
+.vias li.via button { border: 0; background: none; padding: .2rem .8rem .2rem .5rem; cursor: pointer; }
 .vias label { color: var(--soft); font-size: .9rem; }
 .add { position: relative; }
 .add input { width: 13rem; border: 0; border-bottom: 2px solid var(--line); background: none; padding: .2rem .3rem; }
@@ -146,11 +148,11 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <ul class="list" id="to-list" role="listbox" aria-label="降りる駅の候補" hidden></ul>
     </div>
     <div class="vias">
-      <label for="via">通る駅</label>
+      <label for="via">途中の駅</label>
       <ol id="vias"></ol>
       <div class="add">
         <input id="via" placeholder="駅名を入れて足す" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="via-list">
-        <ul class="list" id="via-list" role="listbox" aria-label="通る駅の候補" hidden></ul>
+        <ul class="list" id="via-list" role="listbox" aria-label="途中の駅の候補" hidden></ul>
       </div>
     </div>
     <div class="band" aria-hidden="true"><i></i><i></i></div>
@@ -162,7 +164,12 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <fieldset>
         <legend>押した駅を</legend>
         <label><input type="radio" name="mode" value="end" checked> 行き先にする</label>
-        <label><input type="radio" name="mode" value="middle"> 途中に通す</label>
+        <label><input type="radio" name="mode" value="middle"> 途中の駅にする</label>
+      </fieldset>
+      <fieldset>
+        <legend>地図の形</legend>
+        <label><input type="radio" name="shape" value="plain" checked> 押しやすい形</label>
+        <label><input type="radio" name="shape" value="real"> 実際に近い形</label>
       </fieldset>
       <button type="button" id="undo">1つ戻す</button>
       <button type="button" id="clear">すべて消す</button>
@@ -176,7 +183,7 @@ footer { margin-top: 1rem; font-size: .9rem; }
       </div>
       <div class="tip" id="tip" hidden></div>
     </div>
-    <p class="source">白黒の線はJR東日本です。都心を広げ、郊外を縮めて描いています。駅の位置は「国土数値情報(鉄道データ)」(国土交通省)を加工して作成。</p>
+    <p class="source">白黒の線はJR東日本です。<span id="shape-note"></span>駅の位置は「国土数値情報(鉄道データ)」(国土交通省)を加工して作成。</p>
   </section>
   <div>
   <div id="message" role="status">駅の一覧を読み込んでいます。</div>
@@ -291,7 +298,7 @@ async function update(done = false) {
   if (!names[0] || !names[1]) return say("乗る駅と降りる駅を入れると、運賃と計算の根拠が出ます。");
   if (names[0] === names[1] && !vias.length) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
   const query = new URLSearchParams({ from: names[0], to: names[1] });
-  vias.forEach((name) => query.append("via", name));
+  vias.forEach((v) => query.append(v.stop ? "stop" : "via", v.name));
   const waiting = setTimeout(() => { if (mine === request) say("経路を調べています。"); }, 400);
   try {
     const response = await fetch("/api/fares?" + query);
@@ -308,50 +315,55 @@ async function update(done = false) {
   }
 }
 
-/* 乗る駅、通る駅、降りる駅の並び */
-const journey = () => [tidy($("from").value), ...vias, tidy($("to").value)];
-function setJourney(names, remember = true) {
+/* 乗る駅、途中の駅、降りる駅の並び。途中の駅は、通るだけか、そこで降りるか(stop) */
+const end = (id) => ({ name: tidy($(id).value), stop: false });
+const journey = () => [end("from"), ...vias, end("to")];
+function setJourney(points, remember = true) {
   if (remember) past.push(journey());
-  $("from").value = names[0] ?? "";
-  $("to").value = names.length > 1 ? names.at(-1) : "";
-  vias = names.slice(1, -1);
+  $("from").value = points[0]?.name ?? "";
+  $("to").value = points.length > 1 ? points.at(-1).name : "";
+  vias = points.slice(1, -1);
   update(true);
 }
 function addVia(name) {
-  if (vias.length >= MAX_VIAS) return tell(`通る駅は ${MAX_VIAS} つまでです。`);
-  const [from, to] = [tidy($("from").value), tidy($("to").value)];
-  if ([from, ...vias, to].includes(name)) return tell(`${name}は、もう選んであります。`);
+  if (vias.length >= MAX_VIAS) return tell(`途中の駅は ${MAX_VIAS} つまでです。`);
+  const all = journey();
+  if (all.some((p) => p.name === name)) return tell(`${name}は、もう選んであります。`);
   // いちばん遠回りにならない所に入れる。
-  const all = [from, ...vias, to];
   let best = 1, least = Infinity;
   for (let i = 1; i < all.length; i++) {
-    const more = map.distance(all[i - 1], name) + map.distance(name, all[i]) - map.distance(all[i - 1], all[i]);
+    const [a, b] = [all[i - 1].name, all[i].name];
+    const more = map.distance(a, name) + map.distance(name, b) - map.distance(a, b);
     if (more < least) [best, least] = [i, more];
   }
-  all.splice(best, 0, name);
+  all.splice(best, 0, { name, stop: false });
   setJourney(all);
 }
 function pick(name) {
-  const all = journey();
-  if (all.includes(name)) {
-    const rest = all.filter((n) => n && n !== name);
+  const all = journey(), point = { name, stop: false };
+  if (all.some((p) => p.name === name)) {
+    const rest = all.filter((p) => p.name && p.name !== name);
     // 乗る駅だけが残ったのか、降りる駅だけが残ったのかを保つ。
-    return setJourney(rest.length === 1 && all.at(-1) === rest[0] ? ["", rest[0]] : rest);
+    return setJourney(rest.length === 1 && all.at(-1).name === rest[0].name ? [{ name: "" }, rest[0]] : rest);
   }
-  if (!all[0]) return setJourney([name, ...all.slice(1)]);
-  if (!all.at(-1)) return setJourney([...all.slice(0, -1), name]);
+  if (!all[0].name) return setJourney([point, ...all.slice(1)]);
+  if (!all.at(-1).name) return setJourney([...all.slice(0, -1), point]);
   if (document.querySelector("[name=mode]:checked").value === "middle") return addVia(name);
-  if (vias.length >= MAX_VIAS) return tell(`通る駅は ${MAX_VIAS} つまでです。`);
-  setJourney([...all, name]);
+  if (vias.length >= MAX_VIAS) return tell(`途中の駅は ${MAX_VIAS} つまでです。`);
+  setJourney([...all, point]);
 }
 function tell(text) { $("hint").textContent = text; }
 function showVias() {
-  $("vias").replaceChildren(...vias.map((name, i) => {
-    const li = el("li", name, "via"), remove = el("button", "外す");
+  $("vias").replaceChildren(...vias.map((v, i) => {
+    const li = el("li", v.name, v.stop ? "via stop" : "via"), choice = el("select"), remove = el("button", "外す");
+    choice.append(new Option("を通る", "via"), new Option("で降りる", "stop"));
+    choice.value = v.stop ? "stop" : "via";
+    choice.setAttribute("aria-label", `${v.name}を通るか、降りるか`);
+    choice.addEventListener("change", () => setJourney(journey().map((p, k) => k === i + 1 ? { ...p, stop: choice.value === "stop" } : p)));
     remove.type = "button";
-    remove.setAttribute("aria-label", `${name}を外す`);
+    remove.setAttribute("aria-label", `${v.name}を外す`);
     remove.addEventListener("click", () => setJourney(journey().filter((_, k) => k !== i + 1)));
-    li.append(remove);
+    li.append(choice, remove);
     return li;
   }));
   const [from, to] = [$("from").value, $("to").value];
@@ -368,7 +380,13 @@ const map = (() => {
   let data = { stations: {}, lines: [] }, segments = [], list = [];
   let view = { x: 0, y: 0, k: 40 }, size = { w: 0, h: 0 };
   let marks = [], route = [], onRoute = new Set(), hover = null, frame = 0, widths = new Map();
-  const INITIAL = 7;  // 初めに見せる範囲(中心からの、図の上の距離)
+  const INITIAL = { plain: 7.8, real: 7 };  // 初めに見せる範囲(中心からの、図の上の距離)
+  const MIDDLE = { plain: [-5, -1], real: [0, 0] };  // 初めに真ん中に置く場所
+  const NOTES = {
+    plain: "駅を同じくらいの間隔に並べ、線の向きをそろえた図です。実際の距離や方角とは違います。",
+    real: "駅の位置は実際に近いですが、都心を広げ、郊外を縮めています。",
+  };
+  let shape = "plain", moving = 0;
 
   const near = (name) => data.stations[name] ?? Object.entries(data.stations).find(([n]) => n.startsWith(name + "("))?.[1];
   const redraw = () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); };
@@ -377,7 +395,11 @@ const map = (() => {
 
   function load(drawing) {
     data = drawing;
-    list = Object.entries(data.stations).map(([name, s]) => ({ name, ...s }));
+    for (const [name, s] of Object.entries(data.stations)) Object.assign(s, { name, real: [s.x, s.y], plain: [s.dx, s.dy] });
+    list = Object.values(data.stations);
+    try { shape = localStorage.getItem("shape") === "real" ? "real" : "plain"; } catch { /* 覚えておけなくても困らない */ }
+    document.querySelector(`[name=shape][value=${shape}]`).checked = true;
+    place(1);
     // 同じ2駅の間を通る線は、少しずつずらして並べる。
     const used = new Map();
     for (const line of data.lines) {
@@ -393,11 +415,40 @@ const map = (() => {
       return { a, b, key, shift: (n - (used.get(key) - 1) / 2) * (a < b ? 1 : -1) };
     }) }));
     resize();
-    whole(INITIAL);
+    whole(INITIAL[shape]);
+  }
+
+  // 駅を、選んだ形の位置に置く。rate が 1 より小さいときは、前の形からの途中。
+  function place(rate) {
+    const other = shape === "real" ? "plain" : "real";
+    for (const s of list) [s.x, s.y] = [0, 1].map((i) => s[other][i] * (1 - rate) + s[shape][i] * rate);
+    $("shape-note").textContent = NOTES[shape];
+  }
+
+  function change(to) {
+    if (to === shape) return;
+    // いま真ん中に見えている駅を、形を変えた後も真ん中に置く。
+    const middle = hit(size.w / 2, size.h / 2, Infinity), before = { ...view };
+    const rate = INITIAL[shape] / INITIAL[to];
+    shape = to;
+    try { localStorage.setItem("shape", to); } catch { /* 覚えておけなくても困らない */ }
+    const after = { x: middle[to][0], y: middle[to][1], k: view.k * rate };
+    const began = performance.now(), time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500;
+    const turn = ++moving;
+    const step = (now) => {
+      if (turn !== moving) return;
+      const p = time ? Math.min(Math.max((now - began) / time, 0), 1) : 1, e = p * p * (3 - 2 * p);
+      place(e);
+      view = { x: before.x + (after.x - before.x) * e, y: before.y + (after.y - before.y) * e, k: before.k + (after.k - before.k) * e };
+      redraw();
+      if (p < 1) requestAnimationFrame(step);
+      else if (route.length) fit([...onRoute].map((name) => data.stations[name]));
+    };
+    requestAnimationFrame(step);
   }
 
   function whole(reach) {
-    view = { x: 0, y: 0, k: Math.min(size.w, size.h) / 2 / reach };
+    view = { x: MIDDLE[shape][0], y: MIDDLE[shape][1], k: Math.min(size.w, size.h) / 2 / (reach || 1) };
     if (!reach) fit(list, 24);
     redraw();
   }
@@ -407,7 +458,7 @@ const map = (() => {
     const xs = points.map((s) => s.x), ys = points.map((s) => s.y);
     const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const k = Math.min((size.w - margin * 2) / Math.max(r - l, .1), (size.h - margin * 2) / Math.max(b - t, .1));
-    view = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(Math.max(k, 8), 110) };
+    view = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(Math.max(k, 6), 80) };
     redraw();
   }
 
@@ -475,7 +526,7 @@ const map = (() => {
     pen.lineWidth = 1.5;
     for (const s of [...shown].reverse()) {
       if (view.k < 22 && s.lines < 2 && !onRoute.has(s.name) && !marked.has(s.name)) continue;
-      const r = Math.min(Math.max(view.k / 14, 1.8), 4.2) + (s.lines > 1 ? 1 : 0);
+      const r = Math.min(Math.max(view.k / (shape === "plain" ? 8 : 14), 1.8), shape === "plain" ? 5.5 : 4.2) + (s.lines > 1 ? 1 : 0);
       pen.globalAlpha = dim && !onRoute.has(s.name) ? .45 : 1;
       pen.beginPath();
       pen.arc(s.px, s.py, r, 0, 7);
@@ -489,7 +540,7 @@ const map = (() => {
     pen.textBaseline = "middle";
     for (const s of shown) {
       const mark = marked.get(s.name);
-      if (!mark && s !== hover && !onRoute.has(s.name) && view.k < (s.lines > 2 ? 16 : s.lines > 1 ? 26 : 38)) continue;
+      if (!mark && s !== hover && !onRoute.has(s.name) && view.k < (shape === "plain" ? [14, 20, 28] : [16, 26, 38])[s.lines > 2 ? 0 : s.lines > 1 ? 1 : 2]) continue;
       const px = mark ? 16 : 12, text = s.name;
       pen.font = `${mark || s.lines > 2 ? 700 : 400} ${px}px ${FONT}`;
       const key = pen.font + text;
@@ -500,12 +551,12 @@ const map = (() => {
       if (!spot) continue;
       boxes.push(spot);
       if (mark) {
-        pen.fillStyle = mark.kind === "via" ? "#fff" : "#3a4b9b";
-        pen.strokeStyle = mark.kind === "via" ? "#f0bf2c" : "#fff";
+        pen.fillStyle = { via: "#fff", stop: "#f0bf2c", end: "#3a4b9b" }[mark.kind];
+        pen.strokeStyle = { via: "#f0bf2c", stop: "#1c2540", end: "#fff" }[mark.kind];
         pen.lineWidth = 2;
         pen.fillRect(spot[0], spot[1], w, h);
         pen.strokeRect(spot[0], spot[1], w, h);
-        pen.fillStyle = mark.kind === "via" ? "#1c2540" : "#fff";
+        pen.fillStyle = mark.kind === "end" ? "#fff" : "#1c2540";
         pen.fillText(text, spot[0] + 7, spot[1] + h / 2 + 1);
       } else {
         pen.globalAlpha = dim && !onRoute.has(s.name) && s !== hover ? .55 : 1;
@@ -527,7 +578,7 @@ const map = (() => {
   }
 
   function zoom(rate, x = size.w / 2, y = size.h / 2) {
-    const k = Math.min(Math.max(view.k * rate, 8), 220);
+    const k = Math.min(Math.max(view.k * rate, 6), 220);
     view = { x: view.x + (x - size.w / 2) * (1 / view.k - 1 / k), y: view.y + (y - size.h / 2) * (1 / view.k - 1 / k), k };
     redraw();
   }
@@ -581,7 +632,8 @@ const map = (() => {
   canvas.addEventListener("pointerup", (e) => {
     fingers.delete(e.pointerId);
     if (moved <= 6 && !fingers.size) {
-      const s = hit(...point(e), e.pointerType === "touch" ? 26 : 16);
+      const s = hit(...point(e), Math.max(e.pointerType === "touch" ? 26 : 16, shape === "plain" ? Math.min(view.k * .5, 40) : 0));
+      tip.hidden = true;
       if (s) pick(s.name);
     }
   });
@@ -591,12 +643,13 @@ const map = (() => {
   $("in").addEventListener("click", () => zoom(1.5));
   $("out").addEventListener("click", () => zoom(1 / 1.5));
   $("whole").addEventListener("click", () => whole(0));
+  document.querySelectorAll("[name=shape]").forEach((radio) => radio.addEventListener("change", () => change(radio.value)));
   new ResizeObserver(resize).observe(box);
 
   return {
     load,
     mark(from, through, to) {
-      const kinds = [[from, "end"], ...through.map((name) => [name, "via"]), [to, "end"]];
+      const kinds = [[from, "end"], ...through.map((v) => [v.name, v.stop ? "stop" : "via"]), [to, "end"]];
       marks = kinds.filter(([name]) => name).flatMap(([name, kind]) =>
         list.filter((s) => s.name === name || s.name.startsWith(name + "(")).map((s) => ({ name: s.name, kind })));
       redraw();
@@ -611,7 +664,7 @@ const map = (() => {
     },
     distance(a, b) {
       const [p, q] = [near(a), near(b)];
-      return p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0;
+      return p && q ? Math.hypot(p.real[0] - q.real[0], p.real[1] - q.real[1]) : 0;
     },
     // 確認用: 駅の画面上の位置
     where: (name) => at(data.stations[name]),
@@ -676,7 +729,8 @@ Promise.all(["/api/stations", "/api/map"].map((url) => fetch(url).then((r) => r.
   const query = new URLSearchParams(location.search);
   $("from").value = query.get("from") ?? "";
   $("to").value = query.get("to") ?? "";
-  vias = query.getAll("via").map(tidy).filter((name) => kana.has(name)).slice(0, MAX_VIAS);
+  vias = [...query].filter(([key, name]) => (key === "via" || key === "stop") && kana.has(tidy(name)))
+    .map(([key, name]) => ({ name: tidy(name), stop: key === "stop" })).slice(0, MAX_VIAS);
   update(true);
 }).catch(() => say("計算するプログラムにつながりません。止まっていないか確かめてください。", true));
 </script>

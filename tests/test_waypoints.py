@@ -196,6 +196,43 @@ class Tickets(unittest.TestCase):
                 waypoint_fares(names)
 
 
+class GettingOff(unittest.TestCase):
+    """途中で降りる駅の指定。"""
+
+    def test_split_at_the_stop(self):
+        found = waypoint_fares(["新宿", "八王子", "渋谷"], [1])[0]
+        first = waypoint_fares(["新宿", "八王子"])[0]
+        second = waypoint_fares(["八王子", "渋谷"])[0]
+        self.assertEqual(found.yen, first.yen + second.yen)
+        self.assertEqual(found.child_yen, first.child_yen + second.child_yen)
+        self.assertEqual(found.tickets, first.tickets + second.tickets)
+        self.assertGreater(found.yen, waypoint_fares(["新宿", "八王子", "渋谷"])[0].yen)
+
+    def test_round_trip(self):
+        found = waypoint_fares(["渋谷", "浅草", "渋谷"], [1])[0]
+        self.assertEqual((found.yen, found.child_yen, found.via), (520, 260, "浅草で降りる"))
+        self.assertIn("2 枚", found.route_note)
+
+    def test_no_discount_across_the_stop(self):
+        """降りる駅をはさむ2社には、連絡きっぷの割引を使わない。"""
+        through = waypoint_fares(["渋谷", "九段下", "神保町", "光が丘"])[0].yen
+        off = waypoint_fares(["渋谷", "神保町", "光が丘"], [1])[0].yen
+        parts = [waypoint_fares(pair)[0].yen for pair in (["渋谷", "神保町"], ["神保町", "光が丘"])]
+        self.assertEqual(off, sum(parts))
+        self.assertGreater(off, through)
+
+    def test_pass_and_stop(self):
+        found = waypoint_fares(["池袋", "上野", "押上", "横浜"], [2])[0]
+        self.assertIn("押上で降りる", found.via)
+        self.assertIn("上野では改札の外に出られません", found.route_note)
+        self.assertNotIn("押上では", found.route_note)
+
+    def test_errors(self):
+        for stops in ([0], [2], [5]):
+            with self.assertRaisesRegex(ValueError, "途中で降りる駅"):
+                waypoint_fares(["新宿", "八王子", "渋谷"], stops)
+
+
 class LeastFare(unittest.TestCase):
     def test_least_fare(self):
         """探す順番を決めるための最低額が、どの会社のきっぷよりも安い。"""

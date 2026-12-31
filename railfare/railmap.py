@@ -14,6 +14,7 @@ from .transfer import COMPANIES, KEYS, NAMES, Jr
 from .waypoints import PLACES
 
 POSITIONS_CSV = Path(__file__).parent.parent / "data" / "station-positions.csv"
+LAYOUT_CSV = Path(__file__).parent.parent / "data" / "station-layout.csv"
 CENTER = (35.6825, 139.7528)  # 都心
 NEAR_KM = 6.0  # 中心からこのくらいまでは、ほぼ距離のとおりに描く
 KM_PER_LAT = 111.0
@@ -78,8 +79,27 @@ def positions() -> dict[tuple[str, str], tuple[float, float]]:
 
 
 @cache
+def layout() -> dict[str, tuple[float, float]]:
+    """デフォルメした図での、駅の置き場所(右、下)。deform.py で作る。"""
+    with LAYOUT_CSV.open(encoding="utf-8", newline="") as file:
+        return {row["station"]: (float(row["x"]), float(row["y"])) for row in csv.DictReader(file)}
+
+
+@cache
 def railmap() -> dict:
-    """路線図に描く駅と路線。"""
+    """路線図に描く駅と路線。x, y は実際に近い図、dx, dy はデフォルメした図の位置。"""
+    drawing = real_map()
+    placed = layout()
+    stations = {
+        name: {**stop, "dx": placed[name][0], "dy": placed[name][1]}
+        for name, stop in drawing["stations"].items()
+    }
+    return {"stations": stations, "lines": drawing["lines"]}
+
+
+@cache
+def real_map() -> dict:
+    """実際に近い図の、駅と路線。"""
     where = positions()
     found: dict[str, dict] = {}
     lines = []
