@@ -5,18 +5,22 @@ import unittest
 from itertools import pairwise
 
 from railfare import metro, seibu, toei
+from railfare.blocks import Blocks
 from railfare.companies import company_fares
 from railfare.transfer import COMPANIES, Jr, rides
 from railfare.waypoints import (
     GATES,
-    MIN_FARE,
-    YEN_PER_KM,
+    Outlook,
+    as_point,
     between,
     distances_to,
     nearby,
     path,
     ride,
+    search,
+    serves,
     shortest_through,
+    split_tickets,
     waypoint_fares,
 )
 
@@ -118,7 +122,18 @@ class Detour(unittest.TestCase):
                 ]
 
             lengths = walk(a, {a}, 0)
-            self.assertEqual(between(graph, a, middle, b, closed), bool(lengths))
+            ways = between(graph, a, middle, b, closed)
+            self.assertEqual(ways is not None, bool(lengths))
+            if ways:
+                to_a, to_b = ways
+                self.assertEqual((to_a[0], to_a[-1], to_b[0], to_b[-1]), (middle, a, middle, b))
+                self.assertEqual(len({*to_a, *to_b}), len(to_a) + len(to_b) - 1)
+                self.assertFalse(closed & {*to_a, *to_b})
+                for one, two in [*pairwise(to_a), *pairwise(to_b)]:
+                    self.assertIn(two, [to for to, _, _ in graph[one]])
+            if not closed:
+                blocks = Blocks(map(str, range(n)), lambda v: [str(to) for to, _, _ in graph[int(v)]])
+                self.assertEqual(blocks.passes(str(a), str(middle), str(b)), bool(lengths))
             found = shortest_through(graph, a, middle, b, closed)
             if not lengths:
                 self.assertIsNone(found)
@@ -260,18 +275,36 @@ class GettingOff(unittest.TestCase):
                 waypoint_fares(["新宿", "八王子", "渋谷"], stops)
 
 
-class LeastFare(unittest.TestCase):
-    def test_least_fare(self):
-        """探す順番を決めるための最低額が、どの会社のきっぷよりも安い。"""
-        rng = random.Random(4)
-        for company in COMPANIES:
-            stations = sorted(company.STATIONS)
-            for _ in range(700):
-                a, b = rng.sample(stations, 2)
-                if rides(company, a, b):
-                    yen = company.station_fare(a, b).yen
-                    self.assertGreaterEqual(yen, MIN_FARE)
-                    self.assertGreaterEqual(yen, distances_to(company, b)[a] / 10 * YEN_PER_KM)
+class Order(unittest.TestCase):
+    def test_outlook(self):
+        """残りの額の見積もりが、実際にかかる額より高くならない。"""
+        rng = random.Random(8)
+        stations = sorted(set().union(*(company.STATIONS for company in COMPANIES)) - {"入谷", "小川町", "大和"})
+        for _ in range(25):
+            points = [as_point(name) for name in rng.sample(stations, 4)]
+            outlook = Outlook(points)
+            for rides_ in search(points):
+                total = split_tickets(tuple(r.leg for r in rides_))[0]
+                reached = changes = 0
+                for i, r in enumerate(rides_[:-1]):
+                    if r.points[0] == points[reached + 1][0]:
+                        reached, changes = reached + 1, 0
+                    middle = len(r.points) - 2
+                    reached += middle
+                    company, origin, stop = r.leg
+                    hit = stop == points[reached + 1][0] and serves(company, points[reached + 1])
+                    reached += hit
+                    changes = 0 if hit or middle else changes
+                    paid = split_tickets(tuple(x.leg for x in rides_[: i + 1]))[0]
+                    guess = outlook(company, stop, reached, changes) - outlook.extra_discount(company, origin, stop)
+                    self.assertLessEqual(paid + guess, total)
+                    if rides_[i + 1].leg[0] is not company:
+                        changes += 1
+
+    def test_cheapest_with_many_waypoints(self):
+        """見込みのある順に調べることで見つかる、安い経路。"""
+        fare = waypoint_fares(["青砥", "大泉学園", "金町", "川口", "恵比寿", "足利"])[0]
+        self.assertLessEqual(fare.yen, 3060)
 
 
 if __name__ == "__main__":
