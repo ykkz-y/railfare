@@ -73,7 +73,7 @@ button, input { font: inherit; color: inherit; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-bottom: .6rem; }
 .tools fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .tools legend { float: left; margin-right: 1rem; color: var(--soft); }
-.tools .pair { display: flex; gap: .5rem; white-space: nowrap; }
+.tools .pair { display: flex; flex-wrap: wrap; gap: .5rem; white-space: nowrap; }
 .tools input { accent-color: var(--band); }
 .tools button, .zoom button { background: var(--board); border: 2px solid var(--line); border-radius: 2rem; padding: .15rem .9rem; cursor: pointer; }
 .tools button:hover:enabled, .zoom button:hover { border-color: var(--band); }
@@ -206,6 +206,7 @@ footer { margin-top: 1rem; font-size: .9rem; }
       <div class="pair">
         <button type="button" id="undo">1つ戻す</button>
         <button type="button" id="clear">すべて消す</button>
+        <button type="button" id="share" aria-live="polite">リンクをコピー</button>
       </div>
     </div>
     <div class="legend" id="legend" hidden>
@@ -260,6 +261,8 @@ const yen = (n) => n.toLocaleString("ja-JP") + " 円";
 const tidy = (s) => s.trim().normalize("NFKC").replaceAll("ヶ", "ケ");
 const hiragana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 let stations = [], kana = new Map(), request = 0, vias = [], past = [];
+// chosen: 選んでいる経路が、候補の何番目か。chosenFor: どの駅の並びで選んだか
+let chosen = 0, chosenFor = null;
 const MAX_VIAS = 5;
 
 function say(text, bad = false) {
@@ -336,20 +339,20 @@ async function update(done = false) {
   showVias();
   map.mark(names[0], vias, names[1]);
   paint(names[0]);
+  const query = asked();
+  if (chosenFor !== String(query)) [chosen, chosenFor] = [0, String(query)];
+  address();
   const mine = ++request;
   const unknown = names.find((name) => name && !kana.has(name));
   if (unknown) return say(done ? `「${unknown}」は扱っていない駅です。候補から選んでください。` : "候補から駅を選んでください。", done);
   if (!names[0] || !names[1]) return say("乗る駅と降りる駅を入れると、運賃と計算の根拠が出ます。");
   if (names[0] === names[1] && !vias.length) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
-  const query = new URLSearchParams({ from: names[0], to: names[1] });
-  vias.forEach((v) => query.append(v.stop ? "stop" : "via", v.name));
   const waiting = setTimeout(() => { if (mine === request) say("経路を調べています。"); }, 400);
   try {
     const response = await fetch("/api/fares?" + query);
     const data = await response.json();
     if (mine !== request) return;
     if (!response.ok) return say(data.error, true);
-    history.replaceState(null, "", "?" + query);
     document.title = `${names[0]}から${names[1]}の運賃`;
     show(data);
   } catch {
@@ -357,6 +360,50 @@ async function update(done = false) {
   } finally {
     clearTimeout(waiting);
   }
+}
+
+/* 開き直しても同じ画面になるように、今の状態を URL に入れておく */
+function asked() {
+  const query = new URLSearchParams();
+  for (const id of ["from", "to"]) {
+    const name = tidy($(id).value);
+    if (kana.has(name)) query.set(id, name);
+  }
+  vias.forEach((v) => query.append(v.stop ? "stop" : "via", v.name));
+  return query;
+}
+function address() {
+  const query = asked();
+  if (chosen) query.set("route", chosen + 1);
+  if ($("paint").checked) query.set("paint", 1);
+  if (limit !== null) query.set("limit", limit === LEVELS.length - 1 ? "all" : LEVELS[limit][0]);
+  $("share").disabled = !query.size;
+  if (query.size) query.set("shape", document.querySelector("[name=shape]:checked").value);
+  history.replaceState(null, "", query.size ? "?" + query : location.pathname);
+}
+function restore(query) {
+  $("from").value = query.get("from") ?? "";
+  $("to").value = query.get("to") ?? "";
+  vias = [...query].filter(([key, name]) => (key === "via" || key === "stop") && kana.has(tidy(name)))
+    .map(([key, name]) => ({ name: tidy(name), stop: key === "stop" })).slice(0, MAX_VIAS);
+  chosen = Math.max(Math.trunc(query.get("route")) - 1 || 0, 0);
+  chosenFor = String(asked());
+  if (query.get("paint") !== "1") return;
+  $("paint").checked = true;
+  spread = !$("to").value;
+  const step = query.get("limit") === "all" ? LEVELS.length - 1 : LEVELS.findIndex(([most]) => String(most) === query.get("limit"));
+  limit = step < 0 ? null : step;
+}
+let copied = 0;
+async function share() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+  } catch {
+    return prompt("このリンクをコピーしてください。", location.href);
+  }
+  $("share").textContent = "コピーしました";
+  clearTimeout(copied);
+  copied = setTimeout(() => { $("share").textContent = "リンクをコピー"; }, 2000);
 }
 
 /* 運賃マップ。乗る駅からの運賃で、路線図の駅を色分けする */
@@ -408,6 +455,7 @@ function showLegend() {
     button.addEventListener("click", () => {
       limit = limit === i ? null : i;
       showLegend();
+      address();
       map.redraw();
       $("legend-steps").children[i].focus();
     });
@@ -504,11 +552,12 @@ const map = (() => {
   const at = (s) => [(s.x - view.x) * view.k + size.w / 2, (s.y - view.y) * view.k + size.h / 2];
   const pairKey = (a, b) => a < b ? a + "|" + b : b + "|" + a;
 
-  function load(drawing) {
+  function load(drawing, wanted) {
     data = drawing;
     for (const [name, s] of Object.entries(data.stations)) Object.assign(s, { name, real: [s.x, s.y], plain: [s.dx, s.dy] });
     list = Object.values(data.stations);
     try { shape = localStorage.getItem("shape") === "real" ? "real" : "plain"; } catch { /* 覚えておけなくても困らない */ }
+    if (wanted === "real" || wanted === "plain") shape = wanted;
     document.querySelector(`[name=shape][value=${shape}]`).checked = true;
     place(1);
     // 同じ2駅の間を通る線は、少しずつずらして並べる。
@@ -790,7 +839,7 @@ const map = (() => {
   $("in").addEventListener("click", () => zoom(1.5));
   $("out").addEventListener("click", () => zoom(1 / 1.5));
   $("whole").addEventListener("click", () => whole(0));
-  document.querySelectorAll("[name=shape]").forEach((radio) => radio.addEventListener("change", () => change(radio.value)));
+  document.querySelectorAll("[name=shape]").forEach((radio) => radio.addEventListener("change", () => { change(radio.value); address(); }));
   new ResizeObserver(resize).observe(box);
 
   return {
@@ -824,16 +873,17 @@ const map = (() => {
 
 function show({ note, fares }) {
   say("");
+  if (chosen >= fares.length) { chosen = 0; address(); }
   $("place-note").textContent = note;
   $("place-note").hidden = !note;
   $("choices").replaceChildren(el("legend", fares.length > 1 ? "安い順です。選ぶと、その経路を路線図と計算に表示します。" : ""), ...fares.map((fare, i) => {
     const label = el("label"), radio = el("input");
-    Object.assign(radio, { type: "radio", name: "route", checked: i === 0 });
-    radio.addEventListener("change", () => detail(fare));
+    Object.assign(radio, { type: "radio", name: "route", checked: i === chosen });
+    radio.addEventListener("change", () => { chosen = i; address(); detail(fare); });
     label.append(radio, legsOf(fare), el("span", yen(fare.adult)));
     return label;
   }));
-  detail(fares[0]);
+  detail(fares[chosen]);
   $("result").hidden = false;
 }
 
@@ -908,15 +958,13 @@ $("paint").addEventListener("change", () => {
 });
 $("undo").addEventListener("click", () => { if (past.length) setJourney(past.pop(), false); });
 $("clear").addEventListener("click", () => setJourney([]));
+$("share").addEventListener("click", share);
 Promise.all(["/api/stations", "/api/map"].map((url) => fetch(url).then((r) => r.json()))).then(([data, drawing]) => {
   stations = data;
   kana = new Map([...Object.entries(drawing.stations).map(([name, s]) => [name, s.kana]), ...data.map((s) => [s.name, s.kana])]);
-  map.load(drawing);
   const query = new URLSearchParams(location.search);
-  $("from").value = query.get("from") ?? "";
-  $("to").value = query.get("to") ?? "";
-  vias = [...query].filter(([key, name]) => (key === "via" || key === "stop") && kana.has(tidy(name)))
-    .map(([key, name]) => ({ name: tidy(name), stop: key === "stop" })).slice(0, MAX_VIAS);
+  map.load(drawing, query.get("shape"));
+  restore(query);
   update(true);
 }).catch(() => say("計算するプログラムにつながりません。止まっていないか確かめてください。", true));
 </script>
