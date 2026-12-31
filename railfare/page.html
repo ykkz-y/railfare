@@ -27,11 +27,17 @@ button, input { font: inherit; color: inherit; }
 .stop label { color: var(--soft); font-size: .9rem; }
 .stop input {
   display: block; width: 100%; border: 0; border-bottom: 2px solid var(--line); background: none;
-  text-align: center; font-weight: 700; font-size: clamp(1.5rem, 5.5vw, 3rem); line-height: 1.4; padding: 0;
+  text-align: center; font-weight: 700; font-size: clamp(1.5rem, 5.5vw, 3rem); line-height: 1.4; padding: 0 2.75rem;
 }
 .stop input:focus-visible { outline: none; border-color: var(--band); background: #eef1fa; }
 .stop input::placeholder { color: #707a96; font-weight: 400; font-size: 1.1rem; }
 .kana { min-height: 1.7em; }
+.field { position: relative; }
+.erase {
+  position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 2.75rem; height: 2.75rem; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--soft); font-size: 1.6rem; line-height: 1; cursor: pointer;
+}
+.erase:hover { background: #eef1fa; color: var(--ink); }
 .swap { align-self: center; background: none; border: 2px solid var(--line); border-radius: 2rem; padding: .3rem 1rem; cursor: pointer; }
 .swap:hover { border-color: var(--band); }
 .band { grid-column: 1 / -1; height: 1.75rem; margin-top: .75rem; background: var(--band); display: grid; grid-template-columns: 1fr 1fr; }
@@ -52,7 +58,7 @@ button, input { font: inherit; color: inherit; }
 .vias li.via { display: flex; align-items: center; border: 2px solid var(--mark); border-radius: 2rem; padding-left: .9rem; font-weight: 700; }
 .vias li.via.stop { background: var(--mark); }
 .vias li.via select { font: inherit; font-weight: 400; color: inherit; background: none; border: 0; padding: .2rem 0 .2rem .4rem; cursor: pointer; }
-.vias li.via button { border: 0; background: none; padding: .2rem .8rem .2rem .5rem; cursor: pointer; }
+.vias li.via button { border: 0; background: none; padding: 0 .8rem 0 .5rem; font-size: 1.3rem; line-height: 1.5; cursor: pointer; }
 .vias label { color: var(--soft); font-size: .9rem; }
 .add { position: relative; }
 .add input { width: 13rem; border: 0; border-bottom: 2px solid var(--line); background: none; padding: .2rem .3rem; }
@@ -66,6 +72,7 @@ button, input { font: inherit; color: inherit; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-bottom: .6rem; }
 .tools fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .tools legend { float: left; margin-right: 1rem; color: var(--soft); }
+.tools .pair { display: flex; gap: .5rem; white-space: nowrap; }
 .tools input { accent-color: var(--band); }
 .tools button, .zoom button { background: var(--board); border: 2px solid var(--line); border-radius: 2rem; padding: .15rem .9rem; cursor: pointer; }
 .tools button:hover:enabled, .zoom button:hover { border-color: var(--band); }
@@ -97,8 +104,12 @@ section + section { margin-top: 2.5rem; }
 /* 経路 */
 .choices { border: 0; padding: 0; margin: 0 0 1.25rem; }
 .choices label { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; padding: .5rem .25rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.legs { display: grid; gap: .1rem; }
+.legs > span { display: grid; grid-template-columns: 7.5rem 1fr; gap: .75rem; }
+.legs .foot { color: var(--soft); font-weight: 400; }
+.choices label > :last-child { white-space: nowrap; }
 .choices label:has(:checked) { font-weight: 700; }
-.choices input { accent-color: var(--band); }
+.choices input { accent-color: var(--band); align-self: start; margin-top: .45rem; }
 .path { list-style: none; margin: 0; padding: 0; }
 .path li { position: relative; padding-left: 2rem; }
 .path li::before { content: ""; position: absolute; left: .55rem; top: 0; bottom: 0; width: .4rem; background: var(--band); }
@@ -107,6 +118,7 @@ section + section { margin-top: 2.5rem; }
 .path .at:first-child::before { top: 50%; }
 .path .at:last-child::before { bottom: 50%; }
 .path .ride { color: var(--soft); padding-block: .3rem; }
+.path .foot::before { background: radial-gradient(circle, var(--ink) .15rem, transparent .17rem) center / .4rem .6rem; background-color: var(--board); z-index: 1; }
 
 /* 条文 */
 .steps { margin: 0; }
@@ -127,6 +139,9 @@ footer { margin-top: 1rem; font-size: .9rem; }
   .band { margin-top: 0; }
   .steps div { grid-template-columns: 1fr; }
   .fares { gap: .25rem 2rem; }
+  .legs > span { grid-template-columns: 5.2rem 1fr; }
+  .choices label { grid-template-columns: auto 1fr; gap: .25rem .75rem; }
+  .choices label > :last-child { grid-column: 2; justify-self: end; }
 }
 </style>
 </head>
@@ -136,14 +151,20 @@ footer { margin-top: 1rem; font-size: .9rem; }
   <form class="sign" id="form" autocomplete="off">
     <div class="stop">
       <label for="from">乗る駅</label>
-      <input id="from" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list">
+      <div class="field">
+        <input id="from" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list">
+        <button class="erase" type="button" data-for="from" aria-label="乗る駅を消す" title="消す" hidden>×</button>
+      </div>
       <div class="kana"></div>
       <ul class="list" id="from-list" role="listbox" aria-label="乗る駅の候補" hidden></ul>
     </div>
     <button class="swap" type="button" id="swap">入れかえる</button>
     <div class="stop">
       <label for="to">降りる駅</label>
-      <input id="to" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list">
+      <div class="field">
+        <input id="to" placeholder="駅名か読みを入れる" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list">
+        <button class="erase" type="button" data-for="to" aria-label="降りる駅を消す" title="消す" hidden>×</button>
+      </div>
       <div class="kana"></div>
       <ul class="list" id="to-list" role="listbox" aria-label="降りる駅の候補" hidden></ul>
     </div>
@@ -167,12 +188,14 @@ footer { margin-top: 1rem; font-size: .9rem; }
         <label><input type="radio" name="mode" value="middle"> 途中の駅にする</label>
       </fieldset>
       <fieldset>
-        <legend>地図の形</legend>
-        <label><input type="radio" name="shape" value="plain" checked> 押しやすい形</label>
-        <label><input type="radio" name="shape" value="real"> 実際に近い形</label>
+        <legend>表示形式</legend>
+        <label><input type="radio" name="shape" value="plain" checked> 模式図</label>
+        <label><input type="radio" name="shape" value="real"> 地理配置図</label>
       </fieldset>
-      <button type="button" id="undo">1つ戻す</button>
-      <button type="button" id="clear">すべて消す</button>
+      <div class="pair">
+        <button type="button" id="undo">1つ戻す</button>
+        <button type="button" id="clear">すべて消す</button>
+      </div>
     </div>
     <div class="canvas" id="box">
       <canvas id="canvas"></canvas>
@@ -289,7 +312,8 @@ function setUp(input, chosen) {
 
 async function update(done = false) {
   const names = ["from", "to"].map((id) => tidy($(id).value));
-  ["from", "to"].forEach((id, i) => { $(id).parentElement.querySelector(".kana").textContent = kana.get(names[i]) ?? ""; });
+  ["from", "to"].forEach((id, i) => { $(id).closest(".stop").querySelector(".kana").textContent = kana.get(names[i]) ?? ""; });
+  document.querySelectorAll(".erase").forEach((b) => { b.hidden = !$(b.dataset.for).value; });
   showVias();
   map.mark(names[0], vias, names[1]);
   const mine = ++request;
@@ -355,13 +379,14 @@ function pick(name) {
 function tell(text) { $("hint").textContent = text; }
 function showVias() {
   $("vias").replaceChildren(...vias.map((v, i) => {
-    const li = el("li", v.name, v.stop ? "via stop" : "via"), choice = el("select"), remove = el("button", "外す");
+    const li = el("li", v.name, v.stop ? "via stop" : "via"), choice = el("select"), remove = el("button", "×");
     choice.append(new Option("を通る", "via"), new Option("で降りる", "stop"));
     choice.value = v.stop ? "stop" : "via";
     choice.setAttribute("aria-label", `${v.name}を通るか、降りるか`);
     choice.addEventListener("change", () => setJourney(journey().map((p, k) => k === i + 1 ? { ...p, stop: choice.value === "stop" } : p)));
     remove.type = "button";
     remove.setAttribute("aria-label", `${v.name}を外す`);
+    remove.title = "外す";
     remove.addEventListener("click", () => setJourney(journey().filter((_, k) => k !== i + 1)));
     li.append(choice, remove);
     return li;
@@ -377,14 +402,14 @@ function showVias() {
 const map = (() => {
   const canvas = $("canvas"), box = $("box"), pen = canvas.getContext("2d"), tip = $("tip");
   const FONT = '"BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif';
-  let data = { stations: {}, lines: [] }, segments = [], list = [];
+  let data = { stations: {}, lines: [], walks: [] }, segments = [], list = [];
   let view = { x: 0, y: 0, k: 40 }, size = { w: 0, h: 0 };
-  let marks = [], route = [], onRoute = new Set(), hover = null, frame = 0, widths = new Map();
+  let marks = [], route = [], onFoot = [], onRoute = new Set(), hover = null, frame = 0, widths = new Map();
   const INITIAL = { plain: 7.8, real: 7 };  // 初めに見せる範囲(中心からの、図の上の距離)
-  const MIDDLE = { plain: [-5, -1], real: [0, 0] };  // 初めに真ん中に置く場所
+  const MIDDLE = { plain: [-6, 0], real: [0, 0] };  // 初めに真ん中に置く場所
   const NOTES = {
-    plain: "駅を同じくらいの間隔に並べ、線の向きをそろえた図です。実際の距離や方角とは違います。",
-    real: "駅の位置は実際に近いですが、都心を広げ、郊外を縮めています。",
+    plain: "点線は、歩いて乗り換える駅どうしです。駅の間隔と線の向きをそろえた図で、実際の距離や方角とは異なります。",
+    real: "点線は、歩いて乗り換える駅どうしです。駅の位置は実際の配置に基づきますが、都心を広げ、郊外を縮めています。",
   };
   let shape = "plain", moving = 0;
 
@@ -479,6 +504,20 @@ const map = (() => {
     pen.stroke();
   }
 
+  // 歩いて乗り換える駅の間を、点線で結ぶ。
+  function dots(pairs, width, gap, color, halo) {
+    const lines = () => {
+      pen.beginPath();
+      for (const [a, b] of pairs) { pen.moveTo(...at(data.stations[a])); pen.lineTo(...at(data.stations[b])); }
+      pen.stroke();
+    };
+    if (halo) { pen.strokeStyle = "#fff"; pen.lineWidth = width + 5; lines(); }
+    pen.strokeStyle = color; pen.lineWidth = width;
+    pen.setLineDash([0, gap]);
+    lines();
+    pen.setLineDash([]);
+  }
+
   function draw() {
     const ratio = devicePixelRatio || 1;
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -493,6 +532,11 @@ const map = (() => {
         stops.forEach((name, i) => pen[i ? "lineTo" : "moveTo"](...at(data.stations[name])));
         pen.stroke();
       }
+    }
+    if (view.k >= 14) {
+      pen.globalAlpha = dim ? .5 : 1;
+      dots(data.walks, 2.6, 5.5, "#5a6482");
+      pen.globalAlpha = 1;
     }
     const ridden = new Set(route.flatMap((stops) => stops.slice(1).map((b, i) => pairKey(stops[i], b))));
     for (const bright of dim ? [false, true] : [true]) {
@@ -515,6 +559,7 @@ const map = (() => {
       }
     }
     pen.globalAlpha = 1;
+    if (onFoot.length) dots(onFoot, 5, 9, "#1c2540", true);
     const marked = new Map(marks.map((m) => [m.name, m]));
     const shown = list.filter((s) => {
       const [x, y] = at(s);
@@ -656,6 +701,8 @@ const map = (() => {
     },
     trace(sections) {
       route = sections;
+      // 降りた駅と次に乗る駅が違う所は、歩く。
+      onFoot = sections.slice(1).map((next, i) => [sections[i].at(-1), next[0]]).filter(([a, b]) => a !== b);
       onRoute = new Set(sections.flat());
       // 経路が画面からはみ出るときだけ、全体が入るように動かす。
       const points = [...onRoute].map((name) => data.stations[name]);
@@ -679,11 +726,28 @@ function show({ note, fares }) {
     const label = el("label"), radio = el("input");
     Object.assign(radio, { type: "radio", name: "route", checked: i === 0 });
     radio.addEventListener("change", () => detail(fare));
-    label.append(radio, el("span", `${fare.company} ${fare.via}`), el("span", yen(fare.adult)));
+    label.append(radio, legsOf(fare), el("span", yen(fare.adult)));
     return label;
   }));
   detail(fares[0]);
   $("result").hidden = false;
+}
+
+// 1つの会社に続けて乗る区間を、1行ずつ縦に並べる。
+function legsOf(fare) {
+  const box = el("span", null, "legs");
+  const row = (company, text, kind) => {
+    const line = el("span", null, kind);
+    line.append(el("span", company), el("span", text));
+    box.append(line);
+  };
+  fare.legs.forEach((leg, i) => {
+    const before = fare.legs[i - 1];
+    if (before && before.destination !== leg.origin) row("徒歩", `${before.destination} → ${leg.origin}`, "foot");
+    row(leg.company, `${leg.origin} → ${leg.destination}${leg.stop ? "(降りる)" : ""}`);
+  });
+  if (fare.legs.length === 1 && fare.via.endsWith("経由")) row("", fare.via, "foot");
+  return box;
 }
 
 function detail(fare) {
@@ -694,7 +758,8 @@ function detail(fare) {
   };
   $("fares").replaceChildren(price("大人", fare.adult, "adult"), price("小児", fare.child));
   if (fare.student) $("fares").append(price("学割", fare.student));
-  $("company").textContent = `${fare.company}のきっぷ`;
+  const companies = new Set(fare.legs.map((leg) => leg.company));
+  $("company").textContent = companies.size > 1 ? `${companies.size}社を乗り継ぐ運賃の合計` : `${fare.legs[0].company}のきっぷ`;
   $("rulebook").textContent = `計算の根拠(${fare.rulebook})`;
   $("student-note").textContent = `小児は6才以上12才未満です(${fare.child_rule})。${fare.student_note}`;
   $("route-note").textContent = fare.route_note;
@@ -702,7 +767,8 @@ function detail(fare) {
   fare.sections.forEach((s, i) => {
     const next = fare.sections[i + 1];
     const walk = next && next.origin !== s.destination;
-    stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", walk ? `${s.destination}(歩いて${next.origin}へ)` : s.destination, "at"));
+    stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", s.destination, "at"));
+    if (walk) stops.push(el("li", "徒歩", "ride foot"), el("li", next.origin, "at"));
   });
   $("path").replaceChildren(...stops);
   map.trace(fare.sections.map((s) => s.stops));
@@ -716,6 +782,17 @@ function detail(fare) {
 $("form").addEventListener("submit", (e) => e.preventDefault());
 $("swap").addEventListener("click", () => {
   setJourney([...journey()].reverse());
+});
+document.querySelectorAll(".erase").forEach((button) => {
+  const input = $(button.dataset.for);
+  button.addEventListener("pointerdown", (e) => e.preventDefault());  // 入力の途中でも、先に欄を抜けさせない
+  button.addEventListener("click", () => {
+    const all = journey();
+    all[input.id === "from" ? 0 : all.length - 1] = { name: "", stop: false };
+    setJourney(all);
+    input.dispatchEvent(new Event("input"));  // 開いている候補を閉じる
+    input.focus();
+  });
 });
 setUp($("from"));
 setUp($("to"));

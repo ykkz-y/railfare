@@ -83,6 +83,16 @@ class Web(unittest.TestCase):
         stops = [stop for s in fare["sections"] for stop in s["stops"]]
         self.assertLess(stops.index("八王子"), stops.index("町田"))
 
+    def test_legs(self):
+        query = {"from": "武蔵小杉", "stop": "川崎", "to": "品川"}
+        fare = json.loads(self.get("/api/fares", **query))["fares"][0]
+        self.assertEqual(
+            [(x["company"], x["origin"], x["destination"], x["stop"]) for x in fare["legs"]],
+            [("JR東日本", "武蔵小杉", "川崎", True), ("京急電鉄", "京急川崎", "品川", False)],
+        )
+        fares = json.loads(self.get("/api/fares", **{"from": "検見川浜", "to": "千石"}))["fares"]
+        self.assertEqual([x["company"] for x in fares[0]["legs"]], ["JR東日本", "東京メトロ", "都営地下鉄"])
+
     def test_map(self):
         stations = json.loads(self.get("/api/map"))["stations"]
         fares = json.loads(self.get("/api/fares", **{"from": "大和", "to": "小山"}))["fares"]

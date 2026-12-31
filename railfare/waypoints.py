@@ -6,13 +6,14 @@
   変わらない会社(DETOUR)では、指定した駅を通る遠回りの経路にも、同じ額で乗れる。
 - 1枚のきっぷでは、同じ駅を2回通れない。来た道を戻るときは、通る駅できっぷを分ける。
 - 途中で降りる駅では、きっぷが終わる。降りる駅で区間に分けて、別々に計算する。
+  次の区間は、名前の違う近くの駅(nearby)まで歩いて、そこから乗ってもよい。
 - 会社の間の乗り継ぎは、指定した駅と駅の間でそれぞれ2回まで。
 """
 
 import heapq
 from collections import deque
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from itertools import combinations, count, pairwise, product
 
@@ -462,6 +463,9 @@ class WaypointFare(TransferFare):
     child_rule: str = ""
     tickets: int = 1  # きっぷの枚数
     remarks: str = ""  # route_note のうち、枚数のほかの注意
+    counts: tuple[int, ...] = ()  # 1つの会社に続けて乗る区間ごとの、route の要素の数
+    stops: tuple[int, ...] = ()  # そのうち、最後の駅で改札を出て降りる区間の番号
+    walks: int = 0  # 降りた駅から別の駅まで歩く回数
 
     rulebook = "それぞれの会社の規則"
 
@@ -530,6 +534,26 @@ def as_point(name: str) -> Point:
     if not any(name in company.STATIONS for company in COMPANIES):
         raise ValueError(f"扱っていない駅です: {name}")
     return name, None
+
+
+@cache
+def nearby(point: Point) -> tuple[Point, ...]:
+    """歩いて乗り換えられる、名前の違う駅。乗り継ぎの資料に、乗り換えられると書かれている組だけ。"""
+    station = point[0]
+    found = {
+        (other, name)
+        for company in COMPANIES
+        if serves(company, point)
+        for other, name in (
+            *CHANGES.get((company, station), ()),
+            *((company, name) for name in company.linked(station)),
+        )
+        if name != station
+    }
+    shared = {name for name, _ in PLACES.values()}
+    return tuple(
+        sorted({(name, company is Jr if name in shared else None) for company, name in found}, key=lambda p: p[0])
+    )
 
 
 def distances_everywhere(goal: str) -> dict[tuple[object, str], int]:
@@ -692,6 +716,7 @@ def waypoint_fares(names: list[str], stops: Collection[int] = ()) -> list[Waypoi
 
     stops は、途中の駅のうち、改札を出て降りる駅の番号(names の何番目か。乗る駅が 0)。
     ほかの途中の駅は、改札を出ずに通る。降りる駅できっぷは終わるので、区間ごとに計算して足す。
+    降りた駅の次は、名前の違う近くの駅まで歩いて、そこから乗る経路も調べる。
     """
     points = [as_point(name) for name in names]
     last = len(points) - 1
@@ -704,28 +729,44 @@ def waypoint_fares(names: list[str], stops: Collection[int] = ()) -> list[Waypoi
             raise ValueError(f"同じ駅が続いています: {a[0]}")
     parts = []
     for a, b in pairwise((0, *sorted(set(stops)), last)):
-        found = search(points[a : b + 1])
+        ways = [points[a : b + 1]]
+        if a:
+            for near in nearby(points[a]):
+                # 歩いた先が次に通る駅なら、そこはもう通ったことにする。
+                rest = points[a + 1 : b + 1]
+                rest = rest[1:] if near[0] == rest[0][0] else rest
+                if rest:
+                    ways.append([near, *rest])
+        found = [
+            replace(build(rides_), walks=int(i > 0)) for i, way in enumerate(ways) for rides_ in search(way)
+        ]
         if not found:
             raise ValueError(
                 f"{points[a][0]}から{points[b][0]}まで、この順に駅を通る経路が見つかりません。"
                 "途中の駅を減らすか、順番を変えてください"
             )
-        parts.append([build(rides_) for rides_ in found])
+        parts.append(select(found) if len(ways) > 1 else found)
     if len(parts) == 1:
         return parts[0]
 
-    joined = sorted(
-        (join(choice) for choice in product(*parts)),
-        key=lambda fare: (fare.yen, fare.tickets, fare.operating_km),
-    )
+    return select([join(choice) for choice in product(*parts)])
+
+
+def select(fares: list[WaypointFare]) -> list[WaypointFare]:
+    """安い順に並べ、それより安いどの経路よりも、枚数か歩く回数が少ないか、はっきり短いものを選ぶ。"""
     shown: list[WaypointFare] = []
-    for fare in joined:
+    for fare in sorted(fares, key=lambda fare: (fare.yen, fare.walks, fare.tickets, fare.operating_km)):
         if all(
-            fare.tickets < other.tickets or fare.operating_km < other.operating_km * 9 / 10
+            fare.tickets < other.tickets
+            or fare.walks < other.walks
+            or fare.operating_km < other.operating_km * 9 / 10
             for other in shown
         ):
             shown.append(fare)
-    return shown[:MAX_ROUTES]
+    # 歩く回数がいちばん少ない経路は、必ず入れる。
+    least = min(shown, key=lambda fare: fare.walks)
+    chosen = shown[:MAX_ROUTES]
+    return chosen if least in chosen else [*chosen[:-1], least]
 
 
 def join(parts: tuple[WaypointFare, ...]) -> WaypointFare:
@@ -733,13 +774,22 @@ def join(parts: tuple[WaypointFare, ...]) -> WaypointFare:
     steps: list[Step] = []
     vias: list[str] = []
     names: list[str] = []
+    counts: tuple[int, ...] = ()
+    stops: list[int] = []
     for i, part in enumerate(parts):
+        counts += part.counts
         origin, destination = part.route[0].origin, part.route[-1].destination
         steps += [Step(f"{origin} → {destination}", f"{part.yen} 円"), *part.steps]
         if part.via != DIRECT:
             vias.append(part.via)
         if i < len(parts) - 1:
-            vias.append(f"{destination}で降りる")
+            stops.append(len(counts) - 1)
+            boarding = parts[i + 1].route[0].origin
+            if boarding == destination:
+                vias.append(f"{destination}で降りる")
+            else:
+                vias.append(f"{destination}で降りて{boarding}まで歩く")
+                steps.append(Step("徒歩", f"{destination} → {boarding}(運賃はかからない)"))
         names += [name for name in part.company.split("・") if not names or names[-1] != name]
     total = sum(part.yen for part in parts)
     amounts = " + ".join(f"{part.yen} 円" for part in parts)
@@ -758,6 +808,9 @@ def join(parts: tuple[WaypointFare, ...]) -> WaypointFare:
         child_rule=child_rule(set(names)),
         tickets=tickets,
         remarks=remarks,
+        counts=counts,
+        stops=tuple(stops),
+        walks=sum(part.walks for part in parts),
     )
 
 
@@ -818,6 +871,7 @@ def build(rides_: tuple[Ride, ...]) -> WaypointFare:
         child_rule=child_rule(set(names)),
         tickets=len(tickets),
         remarks=remarks,
+        counts=tuple(len(r.route) for r in rides_),
     )
 
 

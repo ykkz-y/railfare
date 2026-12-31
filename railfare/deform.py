@@ -6,6 +6,7 @@
 - 隣の駅との間を同じくらいにし、線を縦・横・斜め45度にそろえる
 - 線を途中で折れ曲がらせない
 - 駅と駅、駅とほかの線を離して、押しやすくする
+- 歩いて乗り換える駅どうしを近づける
 """
 
 import csv
@@ -13,7 +14,7 @@ import math
 from itertools import pairwise
 from pathlib import Path
 
-from .railmap import LAYOUT_CSV, real_map
+from .railmap import LAYOUT_CSV, real_map, walks
 
 GAP = 1.0  # 隣の駅との間隔
 APART = 1.15  # つながっていない駅との間隔
@@ -22,6 +23,7 @@ ROUNDS = 900
 CENTER_SCALE = 3.6  # 実際に近い図の都心を、はじめに何倍に広げるか
 FADE = 22.0  # 都心からこのくらい離れると、広げる倍率が半分になる
 STRAIGHT = 1.2  # 線をまっすぐに保つ強さ
+WALK = 0.8  # 歩いて乗り換える駅どうしを近づける強さ
 
 
 def widen(x: float, y: float) -> tuple[float, float]:
@@ -45,6 +47,7 @@ def deform(rounds: int = ROUNDS) -> dict[str, tuple[float, float]]:
         for line in drawing["lines"]
         for a, b, c in zip(line["stops"], line["stops"][1:], line["stops"][2:])
     ]
+    walking = [(index[a], index[b]) for a, b in walks()]
     joined = {pair for edge in edges for pair in (edge, edge[::-1])}
 
     for step in range(rounds):
@@ -71,6 +74,11 @@ def deform(rounds: int = ROUNDS) -> dict[str, tuple[float, float]]:
             tx, ty = math.cos(angle) * wanted, math.sin(angle) * wanted
             want(a, bx - tx, by - ty, 1.0)
             want(b, ax + tx, ay + ty, 1.0)
+        for a, b in walking:
+            (ax, ay), (bx, by) = at[a], at[b]
+            rate = APART / max(math.hypot(bx - ax, by - ay), APART)
+            want(a, bx - (bx - ax) * rate, by - (by - ay) * rate, WALK)
+            want(b, ax + (bx - ax) * rate, ay + (by - ay) * rate, WALK)
         for a, b, c in bends:
             want(b, (at[a][0] + at[c][0]) / 2, (at[a][1] + at[c][1]) / 2, STRAIGHT)
 
@@ -145,6 +153,10 @@ class Grid:
         for a, b in self.edges:
             self.near[a].append(b)
             self.near[b].append(a)
+        self.walks: list[list[int]] = [[] for _ in self.names]
+        for a, b in walks():
+            self.walks[index[a]].append(index[b])
+            self.walks[index[b]].append(index[a])
         self.bends: list[list[tuple[int, int, int]]] = [[] for _ in self.names]
         bends = set()
         for line in drawing["lines"]:
@@ -222,6 +234,8 @@ class Grid:
                 if i not in (a, b) and off_line(self.at[i], self.at[a], self.at[b]) < 0.6:
                     total += 8.0
             total += 0.12 * math.dist(self.at[i], self.home[i])
+            for j in self.walks[i]:
+                total += 1.5 * max(math.dist(self.at[i], self.at[j]) - 1.5, 0)
         for a, b, c in {bend for i in stations for bend in self.bends[i]}:
             one = math.atan2(self.at[b][1] - self.at[a][1], self.at[b][0] - self.at[a][0])
             two = math.atan2(self.at[c][1] - self.at[b][1], self.at[c][0] - self.at[b][0])

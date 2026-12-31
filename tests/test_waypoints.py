@@ -13,6 +13,7 @@ from railfare.waypoints import (
     YEN_PER_KM,
     between,
     distances_to,
+    nearby,
     path,
     ride,
     shortest_through,
@@ -200,7 +201,8 @@ class GettingOff(unittest.TestCase):
     """途中で降りる駅の指定。"""
 
     def test_split_at_the_stop(self):
-        found = waypoint_fares(["新宿", "八王子", "渋谷"], [1])[0]
+        fares = waypoint_fares(["新宿", "八王子", "渋谷"], [1])
+        found = next(fare for fare in fares if not fare.walks)
         first = waypoint_fares(["新宿", "八王子"])[0]
         second = waypoint_fares(["八王子", "渋谷"])[0]
         self.assertEqual(found.yen, first.yen + second.yen)
@@ -226,6 +228,31 @@ class GettingOff(unittest.TestCase):
         self.assertIn("押上で降りる", found.via)
         self.assertIn("上野では改札の外に出られません", found.route_note)
         self.assertNotIn("押上では", found.route_note)
+
+    def test_walk_after_getting_off(self):
+        """降りた駅から、名前の違う近くの駅まで歩いて乗れる。歩かない経路も残す。"""
+        found = waypoint_fares(["新宿", "八王子", "渋谷"], [1])
+        self.assertEqual([(f.yen, f.walks) for f in found], [(1020, 1), (1030, 1), (1220, 0)])
+        first = waypoint_fares(["新宿", "八王子"])[0]
+        second = waypoint_fares(["京王八王子", "渋谷"])[0]
+        self.assertEqual(found[0].yen, first.yen + second.yen)
+        self.assertIn("八王子で降りて京王八王子まで歩く", found[0].via)
+
+    def test_walk_to_the_next_waypoint(self):
+        """歩いた先が次に通る駅なら、もう一度は通らない。"""
+        found = waypoint_fares(["渋谷", "八王子", "京王八王子", "新宿"], [1])[0]
+        self.assertEqual((found.yen, found.walks), (1020, 1))
+
+    def test_nearby(self):
+        self.assertEqual(nearby(("八王子", None)), (("京王八王子", None),))
+        self.assertEqual(nearby(("小川町", True)), ())  # 八高線の駅
+        self.assertIn(("小川町", False), nearby(("淡路町", None)))
+
+    def test_counts(self):
+        for names, stops in ((["新宿", "八王子", "渋谷"], [1]), (["池袋", "上野", "押上", "横浜"], [2])):
+            for fare in waypoint_fares(names, stops):
+                self.assertEqual(sum(fare.counts), len(fare.route))
+                self.assertEqual(len(fare.stops), len(stops))
 
     def test_errors(self):
         for stops in ([0], [2], [5]):

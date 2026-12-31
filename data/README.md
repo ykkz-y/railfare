@@ -126,4 +126,4 @@ JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[line
 
 ## station-layout.csv
 
-「押しやすい形」の路線図での、駅の置き場所(1,015行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(30秒ほど)。
+「模式図」の路線図での、駅の置き場所(1,015行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(30秒ほど)。

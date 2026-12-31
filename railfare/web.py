@@ -7,14 +7,15 @@ import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
-from . import lines, metro, routes
+from . import metro, routes
 from .companies import company_fares, place_note
 from .fare import Fare
-from .railmap import place, railmap
-from .transfer import COMPANIES, LABELS, Jr
+from .railmap import company_lines, place, railmap
+from .transfer import COMPANIES, LABELS, NAMES, Jr
 from .waypoints import PLACES, prepare, waypoint_fares
 
 PAGE = Path(__file__).with_name("page.html")
@@ -25,8 +26,7 @@ def stations() -> list[dict]:
     found: dict[str, dict] = {}
     for module in COMPANIES:
         company = "東京メトロ" if module is metro else LABELS[module]
-        company_lines = lines.LINES if module is Jr else module.LINES
-        for line in company_lines:
+        for line in company_lines(module):
             for name, kana in line.kana.items():
                 station = found.setdefault(name, {"name": name, "kana": kana, "companies": []})
                 if company not in station["companies"]:
@@ -34,8 +34,32 @@ def stations() -> list[dict]:
     return sorted(found.values(), key=lambda station: station["kana"])
 
 
+COMPANY = {id(line): company for company in COMPANIES for line in company_lines(company)}
+
+
+def legs(fare: Fare) -> list[dict]:
+    """1つの会社に続けて乗る区間。stop は、最後の駅で改札を出て降りるか。"""
+    names = [NAMES[COMPANY[id(section.line)]] for section in fare.route]
+    counts = getattr(fare, "counts", ()) or [len(list(group)) for _, group in groupby(names)]
+    stops = getattr(fare, "stops", ())
+    found, first = [], 0
+    for i, count in enumerate(counts):
+        part = fare.route[first : first + count]
+        found.append(
+            {
+                "company": names[first],
+                "origin": part[0].origin,
+                "destination": part[-1].destination,
+                "stop": i in stops,
+            }
+        )
+        first += count
+    return found
+
+
 def as_dict(fare: Fare) -> dict:
     return {
+        "legs": legs(fare),
         "company": fare.company,
         "rulebook": fare.rulebook,
         "child_rule": fare.child_rule,

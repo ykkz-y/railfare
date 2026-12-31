@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import routes
 from .transfer import COMPANIES, KEYS, NAMES, Jr
-from .waypoints import PLACES
+from .waypoints import CHANGES, PLACES
 
 POSITIONS_CSV = Path(__file__).parent.parent / "data" / "station-positions.csv"
 LAYOUT_CSV = Path(__file__).parent.parent / "data" / "station-layout.csv"
@@ -86,6 +86,25 @@ def layout() -> dict[str, tuple[float, float]]:
 
 
 @cache
+def walks() -> list[tuple[str, str]]:
+    """歩いて乗り換える、名前の違う駅の組。"""
+    pairs = [
+        ((company, station), other)
+        for company in COMPANIES
+        for station in company.STATIONS
+        for other in (
+            *CHANGES.get((company, station), ()),
+            *((company, name) for name in company.linked(station)),
+        )
+    ]
+    named = {
+        tuple(sorted((place(station, company), place(other_station, other))))
+        for (company, station), (other, other_station) in pairs
+    }
+    return sorted(pair for pair in named if pair[0] != pair[1])
+
+
+@cache
 def railmap() -> dict:
     """路線図に描く駅と路線。x, y は実際に近い図、dx, dy はデフォルメした図の位置。"""
     drawing = real_map()
@@ -94,7 +113,7 @@ def railmap() -> dict:
         name: {**stop, "dx": placed[name][0], "dy": placed[name][1]}
         for name, stop in drawing["stations"].items()
     }
-    return {"stations": stations, "lines": drawing["lines"]}
+    return {"stations": stations, "lines": drawing["lines"], "walks": walks()}
 
 
 @cache

@@ -4,7 +4,7 @@ import math
 import unittest
 from itertools import pairwise
 
-from railfare.railmap import KEY, KM_PER_LAT, company_lines, layout, positions, project, railmap
+from railfare.railmap import KEY, KM_PER_LAT, company_lines, layout, place, positions, project, railmap, walks
 from railfare.transfer import COMPANIES
 
 # 営業キロが、線路の実際の長さより短い区間(駅間の直線距離より短い)。
@@ -45,7 +45,7 @@ class RailMap(unittest.TestCase):
         self.assertEqual(drawing["stations"]["大和(水戸線)"]["companies"], ["JR東日本"])
 
     def test_layout(self):
-        """押しやすい形では、どの駅も1マス以上離れ、線の向きがほとんど45度刻みにそろう。"""
+        """模式図では、どの駅も1マス以上離れ、線の向きがほとんど45度刻みにそろう。"""
         placed = layout()
         drawing = railmap()
         self.assertEqual(set(placed), set(drawing["stations"]))
@@ -57,6 +57,27 @@ class RailMap(unittest.TestCase):
             dx, dy = abs(placed[a][0] - placed[b][0]), abs(placed[a][1] - placed[b][1])
             straight += dx == 0 or dy == 0 or dx == dy
         self.assertGreater(straight / len(pairs), 0.95)
+
+    def test_walks(self):
+        """歩いて乗り換える駅は、名前が違い、実際に近く、模式図でも離れすぎない。"""
+        found = walks()
+        self.assertIn(("京王八王子", "八王子"), found)
+        self.assertIn(("小川町(新宿線)", "淡路町"), found)
+        self.assertEqual(len(set(found)), len(found))
+        where: dict[str, list] = {}
+        for company in COMPANIES:
+            for line in company_lines(company):
+                for s in line.stations:
+                    where.setdefault(place(s, company), []).append(positions()[KEY[company], s])
+        for a, b in found:
+            with self.subTest(a=a, b=b):
+                km = min(
+                    math.hypot((p[0] - q[0]) * KM_PER_LAT, (p[1] - q[1]) * KM_PER_LAT * 0.81)
+                    for p in where[a]
+                    for q in where[b]
+                )
+                self.assertLess(km, 0.9)
+                self.assertLess(math.dist(layout()[a], layout()[b]), 6)
 
     def test_project(self):
         x, y = project(35.6825, 139.7528)
