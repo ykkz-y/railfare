@@ -115,6 +115,17 @@ class Web(unittest.TestCase):
         self.assertIn("大和(水戸線)", stops)
         self.assertLessEqual(stops, set(stations))
 
+    def test_faremap(self):
+        fares = json.loads(self.get("/api/faremap", **{"from": "上野"}))["fares"]
+        self.assertEqual(fares["宇都宮"], 1820)
+        self.assertNotIn("上野", fares)
+        self.assertLessEqual(set(fares), set(json.loads(self.get("/api/map"))["stations"]))
+        for query in ({"from": "大阪"}, {}):
+            with self.subTest(query=query), self.assertRaises(HTTPError) as caught:
+                self.get("/api/faremap", **query)
+            self.assertEqual(caught.exception.code, 400)
+            caught.exception.close()
+
     def test_unknown_station(self):
         with self.assertRaises(HTTPError) as caught:
             self.get("/api/fares", **{"from": "上野", "to": "大阪"})

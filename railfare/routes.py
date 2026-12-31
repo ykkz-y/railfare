@@ -99,6 +99,16 @@ def neighbors(station: str) -> tuple[Section, ...]:
     return tuple(result)
 
 
+@cache
+def steps(station: str, measure: Measure) -> tuple[tuple[Line, str, frozenset[str], int], ...]:
+    """隣の駅へ乗る路線、隣の駅、2駅の組、距離。通れない区間は入れない。"""
+    return tuple(
+        (section.line, section.destination, frozenset((station, section.destination)), length)
+        for section in neighbors(station)
+        if (length := measure(section)) is not None
+    )
+
+
 def search(
     origin: str,
     measure: Measure,
@@ -119,28 +129,20 @@ def search(
             continue
         done[state] = (previous, line)
         first.setdefault(station, state)
-        for section in neighbors(station):
-            next_line, following = section.line, section.destination
-            pair = frozenset((station, following))
+        for next_line, following, pair, length in steps(station, measure):
             if following in closed or pair in closed_edges or (zone and pair not in zone.edges):
                 continue
-            length = measure(section)
-            if length is not None:
-                changed = line is not None and next_line is not line
-                heapq.heappush(
-                    queue,
-                    (distance + length, changes + changed, next(order), following, next_line, state),
-                )
+            changed = line is not None and next_line is not line
+            heapq.heappush(
+                queue,
+                (distance + length, changes + changed, next(order), following, next_line, state),
+            )
 
-    paths = {}
-    for station, state in first.items():
-        edges: list[Edge] = []
-        while done[state][0] is not None:
-            previous, line = done[state]
-            edges.append((line, previous[0], state[0]))
-            state = previous
-        paths[station] = tuple(reversed(edges))
-    return paths
+    # done は近い順なので、1つ前の駅までの経路は、いつも先にできている。
+    edges: dict[tuple[str, str | None], tuple[Edge, ...]] = {}
+    for state, (previous, line) in done.items():
+        edges[state] = (*edges[previous], (line, previous[0], state[0])) if previous else ()
+    return {station: edges[state] for station, state in first.items()}
 
 
 @cache

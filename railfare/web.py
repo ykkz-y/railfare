@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 from . import metro
 from .companies import fares_with_walks, place_note
 from .fare import Fare
+from .faremap import cheapest_from
 from .railmap import company_lines, place, railmap, walks
 from .transfer import COMPANIES, LABELS, NAMES, PLACES
 from .waypoints import prepare, waypoint_fares
@@ -144,6 +145,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(200, stations())
         elif url.path == "/api/map":
             self.reply_json(200, railmap())
+        elif url.path == "/api/faremap":
+            try:
+                fares = dict(cheapest_from(parse_qs(url.query).get("from", [""])[0]))
+            except ValueError as error:
+                self.reply_json(400, {"error": str(error)})
+            else:
+                self.reply_json(200, {"fares": fares})
         elif url.path == "/api/fares":
             query = parse_qs(url.query)
             try:
@@ -178,6 +186,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def warm_up() -> None:
+    """初めの1回が遅くならないように、何度も使う駅の間の運賃を先に計算しておく。"""
+    prepare()
+    for _ in cheapest_from("東京"):
+        pass
+
+
 def main() -> int:
     port = int(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_PORT
     try:
@@ -185,8 +200,7 @@ def main() -> int:
     except OSError as error:
         print(f"ポート {port} で始められません: {error}", file=sys.stderr)
         return 1
-    # 初めの1回が遅くならないように、乗り継ぐ駅の間の運賃を先に計算しておく。
-    threading.Thread(target=prepare, daemon=True).start()
+    threading.Thread(target=warm_up, daemon=True).start()
     print(f"http://127.0.0.1:{port}/ で動いています(止めるときは Ctrl+C)", flush=True)
     try:
         server.serve_forever()

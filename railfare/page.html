@@ -86,6 +86,14 @@ button, input { font: inherit; color: inherit; }
 .zoom button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 .6rem; }
 .tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; padding: .3rem .7rem; font-size: .9rem; line-height: 1.5; max-width: 18rem; }
 .tip b { font-size: 1rem; }
+.legend { margin-bottom: .6rem; font-size: .9rem; line-height: 1.5; }
+.legend p { margin: 0; }
+.legend .steps-of { display: flex; flex-wrap: wrap; gap: .15rem; margin: .25rem 0; }
+.legend button { display: grid; flex: 1 1 4.2rem; white-space: nowrap; justify-items: center; gap: .1rem; padding: .2rem .3rem; border: 2px solid transparent; background: none; font-size: .8rem; line-height: 1.3; cursor: pointer; }
+.legend button:hover { border-color: var(--line); }
+.legend button[aria-pressed=true] { border-color: var(--band); font-weight: 700; }
+.legend button i { width: 100%; height: .8rem; }
+.legend button.off i { opacity: .2; }
 .source { margin: .4rem 0 0; font-size: .8rem; color: var(--soft); }
 
 #message { background: var(--board); padding: 2rem 1.5rem; }
@@ -132,6 +140,7 @@ footer { margin-top: 1rem; font-size: .9rem; }
   .work { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   .map { position: sticky; top: 0; }
   .canvas { height: calc(100vh - 26rem); min-height: 27rem; }
+  .legend:not([hidden]) + .canvas { height: calc(100vh - 32rem); }
   .steps div { grid-template-columns: 11rem 1fr; }
 }
 @media (max-width: 40rem) {
@@ -193,10 +202,16 @@ footer { margin-top: 1rem; font-size: .9rem; }
         <label><input type="radio" name="shape" value="plain" checked> 模式図</label>
         <label><input type="radio" name="shape" value="real"> 地理配置図</label>
       </fieldset>
+      <label><input type="checkbox" id="paint"> 運賃で色分け</label>
       <div class="pair">
         <button type="button" id="undo">1つ戻す</button>
         <button type="button" id="clear">すべて消す</button>
       </div>
+    </div>
+    <div class="legend" id="legend" hidden>
+      <p id="legend-title" role="status"></p>
+      <div class="steps-of" id="legend-steps"></div>
+      <p class="note" id="legend-note">きっぷの大人の、いちばん安い額です。近くの駅まで歩く経路は含みません。線は、両端の駅の高い方の色です。</p>
     </div>
     <div class="canvas" id="box">
       <canvas id="canvas"></canvas>
@@ -320,6 +335,7 @@ async function update(done = false) {
   document.querySelectorAll(".erase").forEach((b) => { b.hidden = !$(b.dataset.for).value; });
   showVias();
   map.mark(names[0], vias, names[1]);
+  paint(names[0]);
   const mine = ++request;
   const unknown = names.find((name) => name && !kana.has(name));
   if (unknown) return say(done ? `「${unknown}」は扱っていない駅です。候補から選んでください。` : "候補から駅を選んでください。", done);
@@ -341,6 +357,62 @@ async function update(done = false) {
   } finally {
     clearTimeout(waiting);
   }
+}
+
+/* 運賃マップ。乗る駅からの運賃で、路線図の駅を色分けする */
+const LEVELS = [[200, "#7bb2f0"], [300, "#4f98ea"], [500, "#267ddf"], [700, "#1c66c1"], [1000, "#124f9f"], [1500, "#0c3a78"], [Infinity, "#08244e"]];
+const levelOf = (n) => LEVELS.findIndex(([most]) => n <= most);
+// painted: 色分けに使っている乗る駅。limit: この段階までだけに色を付ける。spread: 色を付けたら、額の広がりが見えるように全体を出す
+let painted = null, limit = null, spread = false;
+async function paint(from) {
+  const on = $("paint").checked;
+  $("legend").hidden = !on;
+  if (!on || !kana.has(from)) {
+    painted = null;
+    map.paint(null);
+    $("legend-steps").hidden = $("legend-note").hidden = true;
+    $("legend-title").textContent = "乗る駅を選ぶと、そこからの運賃で駅を色分けします。";
+    return;
+  }
+  if (painted === from) return;
+  painted = from;
+  map.paint(null);
+  $("legend-steps").hidden = $("legend-note").hidden = true;
+  $("legend-title").textContent = `${from}からの運賃を計算しています。起動した直後は、10秒ほどかかります。`;
+  try {
+    const response = await fetch("/api/faremap?" + new URLSearchParams({ from }));
+    const data = await response.json();
+    if (painted !== from) return;
+    if (!response.ok) throw new Error(data.error);
+    map.paint(data.fares);
+    $("legend-steps").hidden = $("legend-note").hidden = false;
+    showLegend();
+    if (spread) map.whole();
+    spread = false;
+  } catch {
+    if (painted !== from) return;
+    painted = null;
+    $("legend-title").textContent = "運賃を計算できませんでした。色分けを入れ直すと、もう一度試します。";
+  }
+}
+function showLegend() {
+  $("legend-title").textContent = limit === null ? `${painted}からの運賃。押すと、その額までの駅だけに色を付けます。`
+    : limit === LEVELS.length - 1 ? `${painted}から ${yen(LEVELS[limit - 1][0])}を超える駅も含めた、すべての駅`
+    : `${painted}から ${yen(LEVELS[limit][0])}までで行ける駅`;
+  $("legend-steps").replaceChildren(...LEVELS.map(([most, color], i) => {
+    const button = el("button", null, limit !== null && i > limit ? "off" : ""), chip = el("i");
+    chip.style.background = color;
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(i === limit));
+    button.append(chip, el("span", most === Infinity ? "それ以上" : `〜${most.toLocaleString("ja-JP")} 円`));
+    button.addEventListener("click", () => {
+      limit = limit === i ? null : i;
+      showLegend();
+      map.redraw();
+      $("legend-steps").children[i].focus();
+    });
+    return button;
+  }));
 }
 
 /* 乗る駅、途中の駅、降りる駅の並び。途中の駅は、通るだけか、そこで降りるか(stop) */
@@ -377,6 +449,8 @@ function pick(name) {
   if (!all[0].name) return setJourney([point, ...all.slice(1)]);
   if (!all.at(-1).name) return setJourney([...all.slice(0, -1), point]);
   if (document.querySelector("[name=mode]:checked").value === "middle") return addVia(name);
+  // 色分けを見ながら行き先を見比べるときは、延ばさずに降りる駅を取りかえる。
+  if ($("paint").checked && !vias.length) return setJourney([all[0], point]);
   if (vias.length >= MAX_VIAS) return tell(`途中の駅は ${MAX_VIAS} つまでです。`);
   setJourney([...all, point]);
 }
@@ -397,6 +471,7 @@ function showVias() {
   }));
   const [from, to] = [$("from").value, $("to").value];
   tell(!from ? "乗る駅を押してください。" : !to ? "次に、降りる駅を押してください。"
+    : $("paint").checked && !vias.length ? "別の駅を押すと、降りる駅が変わります。選んだ駅をもう一度押すと外れます。"
     : "続けて駅を押すと、そこまで延ばせます。選んだ駅をもう一度押すと外れます。");
   $("undo").disabled = !past.length;
   $("clear").disabled = !from && !to && !vias.length;
@@ -415,7 +490,14 @@ const map = (() => {
     plain: "点線は、歩いて乗り換える駅どうしです。駅の間隔と線の向きをそろえた図で、実際の距離や方角とは異なります。",
     real: "点線は、歩いて乗り換える駅どうしです。駅の位置は実際の配置に基づきますが、都心を広げ、郊外を縮めています。",
   };
-  let shape = "plain", moving = 0;
+  let shape = "plain", moving = 0, fares = null;
+  // 運賃マップでの、駅の色の段階。色を付けない駅は -1。
+  const level = (s) => { const i = fares && s.name in fares ? levelOf(fares[s.name]) : -1; return limit !== null && i > limit ? -1 : i; };
+  // 2駅の間の線の段階。高い方の駅に合わせる。乗る駅には運賃がないので、もう片方の駅に合わせる。
+  const partLevel = ({ a, b }) => {
+    const known = [a, b].filter((name) => name in fares).map((name) => level(data.stations[name]));
+    return !known.length || known.includes(-1) ? -1 : Math.max(...known);
+  };
 
   const near = (name) => data.stations[name] ?? Object.entries(data.stations).find(([n]) => n.startsWith(name + "("))?.[1];
   const redraw = () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); };
@@ -544,10 +626,18 @@ const map = (() => {
     }
     const ridden = new Set(route.flatMap((stops) => stops.slice(1).map((b, i) => pairKey(stops[i], b))));
     for (const bright of dim ? [false, true] : [true]) {
-      pen.globalAlpha = bright ? 1 : .3;
+      pen.globalAlpha = bright ? 1 : fares ? .6 : .3;
       for (const { line, parts } of segments) {
         const chosen = dim ? parts.filter((p) => ridden.has(p.key) === bright) : parts;
         if (!chosen.length) continue;
+        if (fares && !(dim && bright)) {  // 色分けの間は、選んだ経路のほかの線も運賃の色にする
+          pen.lineWidth = Math.min(width + .6, 3);
+          for (const [i, some] of Map.groupBy(chosen, partLevel)) {
+            pen.strokeStyle = i < 0 ? "#c3cadb" : LEVELS[i][1];
+            stroke(some, width);
+          }
+          continue;
+        }
         pen.strokeStyle = line.color;
         pen.lineWidth = width;
         stroke(chosen, width);
@@ -574,6 +664,14 @@ const map = (() => {
     shown.sort((a, b) => rank(b) - rank(a));
     pen.lineWidth = 1.5;
     for (const s of [...shown].reverse()) {
+      if (fares) {
+        const i = level(s), r = Math.min(Math.max(view.k / 6, 2.4), 7) + (s.lines > 1 ? 1 : 0);
+        pen.beginPath();
+        pen.arc(s.px, s.py, i < 0 ? Math.min(r, 3) : r, 0, 7);
+        pen.fillStyle = i < 0 ? "#fff" : LEVELS[i][1]; pen.fill();
+        pen.strokeStyle = i < 0 ? "#9aa3b8" : "#fff"; pen.lineWidth = 1; pen.stroke();
+        continue;
+      }
       if (view.k < 22 && s.lines < 2 && !onRoute.has(s.name) && !marked.has(s.name)) continue;
       const r = Math.min(Math.max(view.k / (shape === "plain" ? 8 : 14), 1.8), shape === "plain" ? 5.5 : 4.2) + (s.lines > 1 ? 1 : 0);
       pen.globalAlpha = dim && !onRoute.has(s.name) ? .45 : 1;
@@ -590,7 +688,7 @@ const map = (() => {
     for (const s of shown) {
       const mark = marked.get(s.name);
       if (!mark && s !== hover && !onRoute.has(s.name) && view.k < (shape === "plain" ? [14, 20, 28] : [16, 26, 38])[s.lines > 2 ? 0 : s.lines > 1 ? 1 : 2]) continue;
-      const px = mark ? 16 : 12, text = s.name;
+      const px = mark ? 16 : 12, text = fares && s.name in fares && level(s) >= 0 ? `${s.name} ${yen(fares[s.name])}` : s.name;
       pen.font = `${mark || s.lines > 2 ? 700 : 400} ${px}px ${FONT}`;
       const key = pen.font + text;
       if (!widths.has(key)) widths.set(key, pen.measureText(text).width);
@@ -657,7 +755,7 @@ const map = (() => {
       if (s !== hover) { hover = s; redraw(); }
       tip.hidden = !s;
       if (s) {
-        tip.replaceChildren(el("b", s.name), el("div", s.kana), el("div", s.companies.join("・")));
+        tip.replaceChildren(el("b", s.name), ...(fares && s.name in fares ? [el("div", yen(fares[s.name]))] : []), el("div", s.kana), el("div", s.companies.join("・")));
         tip.style.left = Math.min(now[0] + 16, size.w - tip.offsetWidth - 4) + "px";
         tip.style.top = (now[1] + 20 + tip.offsetHeight > size.h ? now[1] - tip.offsetHeight - 14 : now[1] + 20) + "px";
       }
@@ -697,6 +795,9 @@ const map = (() => {
 
   return {
     load,
+    redraw,
+    whole() { resize(); whole(0); },
+    paint(found) { fares = found; redraw(); },
     mark(from, through, to) {
       const kinds = [[from, "end"], ...through.map((v) => [v.name, v.stop ? "stop" : "via"]), [to, "end"]];
       marks = kinds.filter(([name]) => name).flatMap(([name, kind]) =>
@@ -800,6 +901,11 @@ document.querySelectorAll(".erase").forEach((button) => {
 setUp($("from"));
 setUp($("to"));
 setUp($("via"), (name) => { $("via").value = ""; addVia(name); });
+$("paint").addEventListener("change", () => {
+  limit = null;
+  spread = !$("to").value;
+  update(true);
+});
 $("undo").addEventListener("click", () => { if (past.length) setJourney(past.pop(), false); });
 $("clear").addEventListener("click", () => setJourney([]));
 Promise.all(["/api/stations", "/api/map"].map((url) => fetch(url).then((r) => r.json()))).then(([data, drawing]) => {
