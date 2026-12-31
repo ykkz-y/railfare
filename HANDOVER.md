@@ -98,11 +98,11 @@ CSV は `data/kippu-navi-distances.csv` に保存済み(出典と注意は `data
    - 最初の1回は6〜7秒かかるので、`web.warm_up` が起動した直後に裏で済ませる
    - 計算仕様書 `docs/calculation.md` は、プログラムなしで同じ答えを出せる詳しさで書く(ユーザーの希望)。表 `docs/calculation-tables.md` は `python3 -m railfare.spec_tables` で作り、手で直さない
    - 計算仕様書の1〜7章と表はレビュー済み(2026-12-31)。仕様書・表・CSV だけから別に計算を書き、本体と比べて、書き漏れを足した。直した後の一致: 3章までは全社の全駅の組(約12.6万組)、4〜6.1章は無作為の1,075組、6.2 は232組、1枚のきっぷの経路(7.2・7.3)は1,889件、7章全体は70件(途中の駅は2つまで)。途中の駅が3つ以上の計算全体は比べていない。別の計算はリポジトリに入れていない
-2. 経路の共有リンク: 完了(2026-12-31)。画面の状態を URL に入れる(`page.html` の `address` と `restore`。名前と中身は `docs/spec.md` の5章)。リンクは 127.0.0.1 なので、公開版ができるまでは自分用
+2. 経路の共有リンク: 完了(2026-12-31)。画面の状態を URL に入れる(`page.html` の `address` と `restore`。名前と中身は `docs/spec.md` の5章)。手元の版のリンクは 127.0.0.1 なので、人に渡せるのは公開版のリンクだけ
    - 画面の自動確認に chrome-headless-shell を使うときは `--password-store=basic --disable-background-networking --disable-component-update` を付ける。付けないと、HTTP のページを開く所で止まる
-3. 公開版: 手元で動く所まで完了(2026-12-31)。**まだ公開していない。** 公開はユーザーがはっきり頼んだときだけ
+3. 公開版: https://ykkz-y.github.io/railfare/ (2026-12-31 にユーザーの承認を得て公開)。main にプッシュすると、`.github/workflows/pages.yml` がテストをし、通ったら公開し直す
    - 作り方は `railfare/static_site.py`、部品は `site/`、仕組みは `docs/spec.md` の5章。`_site/` はコミットしない
-   - 残り: 公開するかをユーザーに聞く。公開するなら、GitHub Pages の設定と、`_site` を作って載せる GitHub Actions を足し、README に公開先を書く。置き場所は `/railfare/` の下になる(その形で動くことは確認済み)
+   - 公開を止めるときは、GitHub の Pages の設定を無効にする(`gh api -X DELETE repos/ykkz-y/railfare/pages`)
    - 処理中の表示は、画面全体に灰色のフィルタと、真ん中のくるくる(ユーザーの希望)。`page.html` の `busy`・`idle`
    - 時間は、開発用の PC の Chromium でふつうの Python の約2倍。最初の運賃 約4秒、色分けの最初の1回 約10秒。スマートフォンとほかのブラウザは測っていない。メモリは約270MB
    - 利用条件: きっぷナビの距離は、ウェブサイトに組み込んで公開してよい(配布元のページに明記)。駅の位置は CC BY 4.0(出典の表示が要る)。Pyodide は MPL-2.0。各社の距離と運賃は公式の資料から写した数値で、資料ごとの利用条件は調べていない(今もこのリポジトリで公開している)
