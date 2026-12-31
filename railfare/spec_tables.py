@@ -7,7 +7,7 @@
 from pathlib import Path
 
 from . import keikyu, keisei, metro, odakyu, small, sotetsu, tables, tobu, toei, tokyu, transfer
-from . import keio, seibu, turnback, two_transfers, waypoints
+from . import keio, lines, seibu, turnback, two_transfers, waypoints
 from .transfer import NAMES, PLACES
 
 PATH = Path(__file__).parent.parent / "docs" / "calculation-tables.md"
@@ -30,6 +30,31 @@ def names(stations) -> str:
 
 def pair(two) -> str:
     return "〜".join(sorted(two))
+
+
+def data_name(line: lines.Line) -> str:
+    """data/kippu-navi-distances.csv での路線名。同じ駅が同じ距離で並んでいる路線を探す。"""
+    wanted = [(station, int(km * 10)) for station, km in line.stations.items()]
+    found = []
+    for name, rows in lines.DISTANCES.items():
+        stops = [(row["station"].split("）")[-1], int(row["eigyoDeciKm"])) for row in rows]
+        if any(stops[i : i + len(wanted)] == wanted for i in range(len(stops))):
+            found.append(name)
+    (name,) = found
+    return name
+
+
+def jr_lines() -> list[str]:
+    def row(line: lines.Line):
+        stations = list(line.stations)
+        return line.name, data_name(line), stations[0], stations[-1], "地方交通線" if line.is_local else "幹線"
+
+    return [
+        "## JR東日本の路線",
+        "",
+        "[data/kippu-navi-distances.csv](../data/kippu-navi-distances.csv) から、始めの駅〜終わりの駅を取り出す。",
+        *table(("路線", "CSV の lineName", "始めの駅", "終わりの駅", "種類"), map(row, lines.LINES)),
+    ]
 
 
 def jr() -> list[str]:
@@ -59,7 +84,7 @@ def jr() -> list[str]:
         *table(("駅", "駅", "円"), tables.SPECIFIC_SECTION_FARES),
         "### 区間外乗車(第160条の2・第160条の4)",
         "",
-        "「両隣」は、分岐駅の両側で通る駅の組。「端」は、きっぷの端が分岐駅であること。",
+        "「両隣」は、分岐駅の両側で通る駅の組。「端」は、きっぷの端が分岐駅であること。「2つ目の側」は、組の後の駅がある側。",
         *table(
             ("条", "分岐駅", "戻る線", "折り返せる駅", "両隣", "追加の条件"),
             (
@@ -69,7 +94,7 @@ def jr() -> list[str]:
                     turn.line,
                     "、".join(turn.ends),
                     "、".join(f"{a or '端'}と{b}" for a, b in turn.sides),
-                    {turnback.to_oku: "尾久の側の端が尾久", turnback.to_hinkaku: "品鶴線の側の条件(本文)"}.get(
+                    {turnback.to_oku: "2つ目の側の端が尾久", turnback.to_hinkaku: "品鶴線の条件(計算仕様書 7.3)"}.get(
                         turn.allowed, ""
                     ),
                 )
@@ -163,6 +188,7 @@ def transfers() -> list[str]:
         "### 乗継割引",
         "",
         "前の会社の列の駅と、後の会社の列の駅の間を、接続駅(前の会社の駅名)で乗り継ぐときに引く額。",
+        "",
     ]
     for (first, second), (article, discounts) in transfer.DISCOUNT_TABLES.items():
         lines += [
@@ -179,6 +205,8 @@ def transfers() -> list[str]:
         + "、".join(sorted(f"({NAMES[a]}, {NAMES[b]})" for a, b in two_transfers.TWICE)),
         "",
         "## 改札を出る乗り換えの制限",
+        "",
+        "空白で区切った駅や線は、どれでも当てはまる。片方の列の線から、もう片方の列の線への乗り換えが対象で、向きは問わない。",
         "",
     ]
     for company, gates in ((metro, waypoints.METRO_GATES), (toei, waypoints.TOEI_GATES)):
@@ -200,7 +228,7 @@ def render() -> str:
         "[計算仕様書](calculation.md) で使う表です。`python3 -m railfare.spec_tables` でプログラムの値から作るので、手で直さないでください。",
         "",
     ]
-    text = "\n".join([*head, *jr(), *others(), *transfers()])
+    text = "\n".join([*head, *jr_lines(), *jr(), *others(), *transfers()])
     while "\n\n\n" in text:
         text = text.replace("\n\n\n", "\n\n")
     return text.rstrip() + "\n"
