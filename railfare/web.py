@@ -6,6 +6,7 @@
 import json
 import sys
 import threading
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import groupby
 from pathlib import Path
@@ -136,43 +137,35 @@ def fares_through(origin: str, middle: list[tuple[str, bool]], destination: str)
     return fares_with_walks(origin, destination)
 
 
+def answer(address: str) -> tuple[int, object]:
+    """画面からの問い合わせ(/api/ で始まるアドレス)への、状態コードと答え。"""
+    url = urlsplit(address)
+    query = parse_qs(url.query)
+    try:
+        if url.path == "/api/stations":
+            return 200, stations()
+        if url.path == "/api/map":
+            return 200, railmap()
+        if url.path == "/api/faremap":
+            return 200, {"fares": dict(cheapest_from(query.get("from", [""])[0]))}
+        if url.path == "/api/fares":
+            pair = query.get("from", [""])[0], query.get("to", [""])[0]
+            # via は改札を出ずに通る駅、stop は途中で降りる駅。並んでいる順に通る。
+            middle = [(name, key == "stop") for key, name in parse_qsl(url.query) if key in ("via", "stop")]
+            fares = fares_through(pair[0], middle, pair[1])
+            return 200, {"note": place_note(*pair), "fares": [as_dict(fare) for fare in fares]}
+    except ValueError as error:
+        return 400, {"error": str(error)}
+    return 404, {"error": "ページがありません"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        url = urlsplit(self.path)
-        if url.path == "/":
+        if urlsplit(self.path).path == "/":
             self.reply(200, "text/html", PAGE.read_bytes())
-        elif url.path == "/api/stations":
-            self.reply_json(200, stations())
-        elif url.path == "/api/map":
-            self.reply_json(200, railmap())
-        elif url.path == "/api/faremap":
-            try:
-                fares = dict(cheapest_from(parse_qs(url.query).get("from", [""])[0]))
-            except ValueError as error:
-                self.reply_json(400, {"error": str(error)})
-            else:
-                self.reply_json(200, {"fares": fares})
-        elif url.path == "/api/fares":
-            query = parse_qs(url.query)
-            try:
-                pair = query.get("from", [""])[0], query.get("to", [""])[0]
-                fares = fares_through(
-                    pair[0],
-                    # via は改札を出ずに通る駅、stop は途中で降りる駅。並んでいる順に通る。
-                    [(name, key == "stop") for key, name in parse_qsl(url.query) if key in ("via", "stop")],
-                    pair[1],
-                )
-            except ValueError as error:
-                self.reply_json(400, {"error": str(error)})
-            else:
-                self.reply_json(
-                    200, {"note": place_note(*pair), "fares": [as_dict(fare) for fare in fares]}
-                )
         else:
-            self.reply_json(404, {"error": "ページがありません"})
-
-    def reply_json(self, status: int, value) -> None:
-        self.reply(status, "application/json", json.dumps(value, ensure_ascii=False).encode())
+            status, value = answer(self.path)
+            self.reply(status, "application/json", json.dumps(value, ensure_ascii=False).encode())
 
     def reply(self, status: int, kind: str, body: bytes) -> None:
         self.send_response(status)
@@ -186,10 +179,16 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def warm_up() -> None:
-    """初めの1回が遅くならないように、何度も使う駅の間の運賃を先に計算しておく。"""
+def warm_up_steps() -> Iterator[None]:
+    """初めの1回が遅くならないように、何度も使う駅の間の運賃を、少しずつ先に計算しておく。"""
     prepare()
+    yield
     for _ in cheapest_from("東京"):
+        yield
+
+
+def warm_up() -> None:
+    for _ in warm_up_steps():
         pass
 
 

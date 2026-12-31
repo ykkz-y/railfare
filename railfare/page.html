@@ -94,9 +94,18 @@ button, input { font: inherit; color: inherit; }
 .legend button[aria-pressed=true] { border-color: var(--band); font-weight: 700; }
 .legend button i { width: 100%; height: .8rem; }
 .legend button.off i { opacity: .2; }
+/* 処理中。画面全体を覆って、終わるまで押せなくする */
+.busy { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; background: rgb(80 86 102 / .5); cursor: wait; }
+.busy[hidden] { display: none; }
+.busy i { width: 4.5rem; height: 4.5rem; border: .5rem solid rgb(255 255 255 / .45); border-top-color: var(--mark); border-radius: 50%; animation: turn 1s linear infinite; }
+.busy p { margin: 1rem 1rem 0; padding: .5rem 1.25rem; background: var(--ink); color: #fff; text-align: center; text-wrap: balance; }
+@keyframes turn { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .busy i { animation-duration: 4s; } }
+
 .source { margin: .4rem 0 0; font-size: .8rem; color: var(--soft); }
 
 #message { background: var(--board); padding: 2rem 1.5rem; }
+#message button { display: block; margin-top: 1rem; background: var(--board); color: var(--ink); border: 2px solid var(--line); border-radius: 2rem; padding: .3rem 1.2rem; cursor: pointer; }
 #message.bad { color: var(--bad); font-weight: 700; }
 #result { background: var(--board); padding: 2rem 1.5rem; }
 section + section { margin-top: 2.5rem; }
@@ -226,7 +235,7 @@ footer { margin-top: 1rem; font-size: .9rem; }
     <p class="source">白黒の線はJR東日本です。<span id="shape-note"></span>駅の位置は「国土数値情報(鉄道データ)」(国土交通省)を加工して作成。</p>
   </section>
   <div>
-  <div id="message" role="status">駅の一覧を読み込んでいます。</div>
+  <div id="message" role="status"></div>
   <div id="result" hidden>
     <section>
       <p class="caution" id="place-note" hidden></p>
@@ -247,8 +256,9 @@ footer { margin-top: 1rem; font-size: .9rem; }
   </div>
   </div>
   </div>
-  <footer>非公式・学習目的です。鉄道会社とは関係がありません。実際の運賃は、鉄道会社の案内で確認してください。</footer>
+  <footer>非公式・学習目的です。鉄道会社とは関係がありません。実際の運賃は、鉄道会社の案内で確認してください。<a href="https://github.com/ykkz-y/railfare">プログラムとデータの出典</a></footer>
 </main>
+<div class="busy" id="busy" role="status" hidden><i></i><p id="busy-text"></p></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, name) => {
@@ -270,6 +280,48 @@ function say(text, bad = false) {
   $("message").className = bad ? "bad" : "";
   $("message").hidden = !text;
   if (text) { $("result").hidden = true; map.trace([], []); }
+}
+
+// もう一度試すボタンの付いた知らせ
+function fail(text, retry) {
+  say(text, true);
+  const button = el("button", "もう一度試す");
+  button.type = "button";
+  button.addEventListener("click", retry);
+  $("message").append(button);
+}
+
+/* 計算の呼び出し先。公開版では engine.js が、このブラウザの中で計算する */
+const ask = window.engine?.ask ?? (async (address) => {
+  try {
+    const response = await fetch(address);
+    return { ok: response.ok, data: await response.json() };
+  } catch {
+    throw new Error("計算するプログラムにつながりません。止まっていないか確かめてください。");
+  }
+});
+
+/* 処理中の表示。kind ごとに1つで、同じ kind を新しく始めると、前のものと入れかわる。
+   すぐ終わる計算でちらつかないように、delay ミリ秒たっても終わらないときだけ出す */
+const jobs = new Map();
+function busy(kind, text, delay = 400) {
+  const before = jobs.get(kind), job = { text, shown: before?.shown || !delay };
+  clearTimeout(before?.timer);
+  if (!job.shown) job.timer = setTimeout(() => { job.shown = true; cover(); }, delay);
+  jobs.set(kind, job);
+  cover();
+}
+function idle(kind) {
+  clearTimeout(jobs.get(kind)?.timer);
+  jobs.delete(kind);
+  cover();
+}
+function cover() {
+  const job = [...jobs.values()].find((j) => j.shown);
+  $("busy").hidden = !job;
+  // 始めの準備の間は、キーでも動かせなくする。計算の間は、打ちかけの駅名を消さないように入力欄に残す。
+  document.querySelector("main").inert = !!jobs.get("start")?.shown;
+  if (job && $("busy-text").textContent !== job.text) $("busy-text").textContent = job.text;
 }
 
 function find(text) {
@@ -343,22 +395,22 @@ async function update(done = false) {
   if (chosenFor !== String(query)) [chosen, chosenFor] = [0, String(query)];
   address();
   const mine = ++request;
+  idle("fares");
   const unknown = names.find((name) => name && !kana.has(name));
   if (unknown) return say(done ? `「${unknown}」は扱っていない駅です。候補から選んでください。` : "候補から駅を選んでください。", done);
   if (!names[0] || !names[1]) return say("乗る駅と降りる駅を入れると、運賃と計算の根拠が出ます。");
   if (names[0] === names[1] && !vias.length) return say("乗る駅と降りる駅が同じです。違う駅を選んでください。", true);
-  const waiting = setTimeout(() => { if (mine === request) say("経路を調べています。"); }, 400);
+  busy("fares", "運賃を計算しています");
   try {
-    const response = await fetch("/api/fares?" + query);
-    const data = await response.json();
+    const { ok, data } = await ask("/api/fares?" + query);
     if (mine !== request) return;
-    if (!response.ok) return say(data.error, true);
+    if (!ok) return say(data.error, true);
     document.title = `${names[0]}から${names[1]}の運賃`;
     show(data);
-  } catch {
-    if (mine === request) say("計算するプログラムにつながりません。止まっていないか確かめてください。", true);
+  } catch (error) {
+    if (mine === request) fail(error.message, () => update(true));
   } finally {
-    clearTimeout(waiting);
+    if (mine === request) idle("fares");
   }
 }
 
@@ -416,6 +468,7 @@ async function paint(from) {
   $("legend").hidden = !on;
   if (!on || !kana.has(from)) {
     painted = null;
+    idle("paint");
     map.paint(null);
     $("legend-steps").hidden = $("legend-note").hidden = true;
     $("legend-title").textContent = "乗る駅を選ぶと、そこからの運賃で駅を色分けします。";
@@ -425,12 +478,12 @@ async function paint(from) {
   painted = from;
   map.paint(null);
   $("legend-steps").hidden = $("legend-note").hidden = true;
-  $("legend-title").textContent = `${from}からの運賃を計算しています。起動した直後は、10秒ほどかかります。`;
+  $("legend-title").textContent = `${from}からの運賃を計算しています。`;
+  busy("paint", `${from}から全部の駅への運賃を計算しています`);
   try {
-    const response = await fetch("/api/faremap?" + new URLSearchParams({ from }));
-    const data = await response.json();
+    const { ok, data } = await ask("/api/faremap?" + new URLSearchParams({ from }));
     if (painted !== from) return;
-    if (!response.ok) throw new Error(data.error);
+    if (!ok) throw new Error(data.error);
     map.paint(data.fares);
     $("legend-steps").hidden = $("legend-note").hidden = false;
     showLegend();
@@ -440,6 +493,8 @@ async function paint(from) {
     if (painted !== from) return;
     painted = null;
     $("legend-title").textContent = "運賃を計算できませんでした。色分けを入れ直すと、もう一度試します。";
+  } finally {
+    if (painted === from || painted === null) idle("paint");
   }
 }
 function showLegend() {
@@ -959,14 +1014,28 @@ $("paint").addEventListener("change", () => {
 $("undo").addEventListener("click", () => { if (past.length) setJourney(past.pop(), false); });
 $("clear").addEventListener("click", () => setJourney([]));
 $("share").addEventListener("click", share);
-Promise.all(["/api/stations", "/api/map"].map((url) => fetch(url).then((r) => r.json()))).then(([data, drawing]) => {
-  stations = data;
-  kana = new Map([...Object.entries(drawing.stations).map(([name, s]) => [name, s.kana]), ...data.map((s) => [s.name, s.kana])]);
-  const query = new URLSearchParams(location.search);
-  map.load(drawing, query.get("shape"));
-  restore(query);
+async function start() {
+  busy("start", "読み込んでいます", window.engine ? 0 : 400);
+  try {
+    const [found, drawing] = (await Promise.all(["/api/stations", "/api/map"].map(ask))).map((answer) => answer.data);
+    stations = found;
+    kana = new Map([...Object.entries(drawing.stations).map(([name, s]) => [name, s.kana]), ...found.map((s) => [s.name, s.kana])]);
+    const query = new URLSearchParams(location.search);
+    map.load(drawing, query.get("shape"));
+    restore(query);
+  } catch (error) {
+    idle("start");
+    return fail(error.message, start);
+  }
+  if (!window.engine) idle("start");
+  else window.engine.prepare({
+    progress: (text) => busy("start", text, 0),
+    ready: () => idle("start"),
+    failed: (text) => { idle("start"); fail(text, () => { window.engine.restart(); update(true); }); },
+  });
   update(true);
-}).catch(() => say("計算するプログラムにつながりません。止まっていないか確かめてください。", true));
+}
+start();
 </script>
 </body>
 </html>
