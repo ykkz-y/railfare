@@ -5,7 +5,7 @@
 
 import sys
 
-from .companies import company_fares, place_note
+from .companies import fares_with_walks, place_note
 from .fare import Fare, adult_fare
 
 
@@ -34,7 +34,7 @@ def main() -> int:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        fares = [adult_fare(args[0])] if len(args) == 1 else company_fares(*args)
+        fares = [adult_fare(args[0])] if len(args) == 1 else fares_with_walks(*args)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

@@ -1,7 +1,7 @@
 """2つの会社を1回乗り継ぐ場合の普通旅客運賃を計算する。
 
 COMPANIES にある会社のうちの2社を扱う。2回乗り継ぐ場合は two_transfers.py。
-小田急・京王・西武・京成・相鉄・東武の乗り継ぎ駅と割引の表は private_links.py にある。
+小田急・京王・西武・京成・相鉄・東武と small.py の会社の、乗り継ぎ駅と割引の表は private_links.py にある。
 """
 
 from dataclasses import dataclass
@@ -17,6 +17,7 @@ from . import (
     private_links,
     routes,
     seibu,
+    small,
     sotetsu,
     tobu,
     toei,
@@ -40,7 +41,11 @@ class Jr:
 
 
 # 会社の順番。乗り継ぎの会社名は、乗る向きによらずこの順に並べる。
-COMPANIES = (Jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu, tobu)
+COMPANIES = (
+    *(Jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu, tobu),
+    *(small.tx, small.yokohama, small.minatomirai, small.saitama, small.toyo),
+    *(small.tama, small.yurikamome, small.rinkai, small.monorail),
+)
 LABELS = {
     Jr: "JR",
     metro: "メトロ",
@@ -53,6 +58,15 @@ LABELS = {
     keisei: "京成",
     sotetsu: "相鉄",
     tobu: "東武",
+    small.tx: "つくばエクスプレス",
+    small.yokohama: "横浜市営",
+    small.minatomirai: "みなとみらい線",
+    small.saitama: "埼玉高速",
+    small.toyo: "東葉高速",
+    small.tama: "多摩モノレール",
+    small.yurikamome: "ゆりかもめ",
+    small.rinkai: "りんかい線",
+    small.monorail: "東京モノレール",
 }
 NAMES = {
     Jr: "JR東日本",
@@ -66,6 +80,15 @@ NAMES = {
     keisei: "京成電鉄",
     sotetsu: "相模鉄道",
     tobu: "東武鉄道",
+    small.tx: "つくばエクスプレス",
+    small.yokohama: "横浜市営地下鉄",
+    small.minatomirai: "みなとみらい線",
+    small.saitama: "埼玉高速鉄道",
+    small.toyo: "東葉高速鉄道",
+    small.tama: "多摩モノレール",
+    small.yurikamome: "ゆりかもめ",
+    small.rinkai: "りんかい線",
+    small.monorail: "東京モノレール",
 }
 # 会社の記号(private_links.py で使う)。
 KEYS = {
@@ -80,6 +103,15 @@ KEYS = {
     "keisei": keisei,
     "sotetsu": sotetsu,
     "tobu": tobu,
+    "tx": small.tx,
+    "yokohama": small.yokohama,
+    "minatomirai": small.minatomirai,
+    "saitama": small.saitama,
+    "toyo": small.toyo,
+    "tama": small.tama,
+    "yurikamome": small.yurikamome,
+    "rinkai": small.rinkai,
+    "monorail": small.monorail,
 }
 
 # ---- 乗り継げる駅 ----
@@ -408,14 +440,15 @@ def through(
         )
         return yen, child, [Step("営業のご案内 12", text)], True
     article, table = DISCOUNT_TABLES.get((first, second), ("", ()))
-    for a_ends, stop, b_ends, discount in table:
+    for a_ends, stop, b_ends, discount, *more in table:
         # 押上のように、同じ駅のほかに歩いて乗り換える駅もあるときは、同じ駅での乗り継ぎだけ。
         away = b_stop != stop and stop in second.STATIONS and (stop, stop) in LINKED_PAIRS[first, second]
         if a in a_ends and a_stop == stop and b in b_ends and not away:
-            yen, child = yen - discount, child - CHILD_DISCOUNT
+            child_discount = more[0] if more else CHILD_DISCOUNT
+            yen, child = yen - discount, child - child_discount
             text = (
                 f"乗継割引 大人 {discount} 円引き = {yen} 円、"
-                f"小児 {CHILD_DISCOUNT} 円引き = {child} 円"
+                f"小児 {child_discount} 円引き = {child} 円"
             )
             return yen, child, [Step(article, text)], True
     return yen, child, [], False
@@ -500,6 +533,10 @@ PLACES = {
     "大和(小田急・相鉄)": ("大和", (odakyu, sotetsu)),
     "霞ケ関(メトロ)": ("霞ケ関", (metro,)),
     "霞ケ関(東上線)": ("霞ケ関", (tobu,)),
+    "浅草(東武・地下鉄)": ("浅草", (metro, toei, tobu)),
+    "浅草(つくばエクスプレス)": ("浅草", (small.tx,)),
+    "弘明寺(京急)": ("弘明寺", (keikyu,)),
+    "弘明寺(横浜市営)": ("弘明寺", (small.yokohama,)),
 }
 
 

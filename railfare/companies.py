@@ -3,6 +3,7 @@
 from . import fare, routes, transfer, two_transfers
 from .fare import Fare, station_name
 from .transfer import PLACES
+from .waypoints import walking_fare
 
 # 名前は同じでも、会社によって場所が違う駅。
 DIFFERENT_PLACES = {
@@ -10,6 +11,8 @@ DIFFERENT_PLACES = {
     "小川町": "小川町は、JR東日本(八高線)・東武鉄道(東上線)と都営地下鉄(新宿線)で場所が違う、別の駅です。",
     "大和": "大和は、JR東日本(水戸線)と小田急電鉄・相模鉄道で場所が違う、別の駅です。",
     "霞ケ関": "霞ケ関は、東京メトロと東武鉄道(東上線)で場所が違う、別の駅です。",
+    "浅草": "浅草は、東京メトロ・都営地下鉄・東武鉄道と、つくばエクスプレスで場所が違う、別の駅です。",
+    "弘明寺": "弘明寺は、京急電鉄と横浜市営地下鉄で場所が違う、別の駅です。",
 }
 
 MAX_TRANSFERS = 3
@@ -63,6 +66,13 @@ def company_fares(origin: str, destination: str) -> list[Fare]:
         if all(two.yen < one.yen for one in found if places(one) == places(two))
     ]
     return sorted([*found, *cheaper[:MAX_TWO_TRANSFERS]], key=lambda fare: fare.yen)
+
+
+def fares_with_walks(origin: str, destination: str) -> list[Fare]:
+    """company_fares に、近くの駅まで歩くと安くなる経路を1つ加える。"""
+    fares = company_fares(origin, destination)
+    walked = walking_fare(origin, destination, min((fare.yen for fare in fares), default=1 << 30))
+    return [walked, *fares] if walked else fares
 
 
 def place(found: Fare, end: int) -> str | None:

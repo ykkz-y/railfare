@@ -30,6 +30,7 @@ button, input { font: inherit; color: inherit; }
   text-align: center; font-weight: 700; font-size: clamp(1.5rem, 5.5vw, 3rem); line-height: 1.4; padding: 0 2.75rem;
 }
 .stop input:focus-visible { outline: none; border-color: var(--band); background: #eef1fa; }
+.stop input.long { font-size: clamp(1.1rem, 3.2vw, 1.8rem); line-height: calc(clamp(1.5rem, 5.5vw, 3rem) * 1.4); }
 .stop input::placeholder { color: #707a96; font-weight: 400; font-size: 1.1rem; }
 .kana { min-height: 1.7em; }
 .field { position: relative; }
@@ -250,7 +251,7 @@ function say(text, bad = false) {
   $("message").textContent = text;
   $("message").className = bad ? "bad" : "";
   $("message").hidden = !text;
-  if (text) { $("result").hidden = true; map.trace([]); }
+  if (text) { $("result").hidden = true; map.trace([], []); }
 }
 
 function find(text) {
@@ -312,7 +313,10 @@ function setUp(input, chosen) {
 
 async function update(done = false) {
   const names = ["from", "to"].map((id) => tidy($(id).value));
-  ["from", "to"].forEach((id, i) => { $(id).closest(".stop").querySelector(".kana").textContent = kana.get(names[i]) ?? ""; });
+  ["from", "to"].forEach((id, i) => {
+    $(id).closest(".stop").querySelector(".kana").textContent = kana.get(names[i]) ?? "";
+    $(id).classList.toggle("long", names[i].length > 9);
+  });
   document.querySelectorAll(".erase").forEach((b) => { b.hidden = !$(b.dataset.for).value; });
   showVias();
   map.mark(names[0], vias, names[1]);
@@ -699,11 +703,10 @@ const map = (() => {
         list.filter((s) => s.name === name || s.name.startsWith(name + "(")).map((s) => ({ name: s.name, kind })));
       redraw();
     },
-    trace(sections) {
+    trace(sections, walks) {
       route = sections;
-      // 降りた駅と次に乗る駅が違う所は、歩く。
-      onFoot = sections.slice(1).map((next, i) => [sections[i].at(-1), next[0]]).filter(([a, b]) => a !== b);
-      onRoute = new Set(sections.flat());
+      onFoot = walks.flatMap((places) => places.slice(1).map((name, i) => [places[i], name]));
+      onRoute = new Set([...sections, ...walks].flat());
       // 経路が画面からはみ出るときだけ、全体が入るように動かす。
       const points = [...onRoute].map((name) => data.stations[name]);
       if (points.some((s) => { const [x, y] = at(s); return x < 20 || y < 20 || x > size.w - 20 || y > size.h - 20; })) fit(points);
@@ -741,11 +744,12 @@ function legsOf(fare) {
     line.append(el("span", company), el("span", text));
     box.append(line);
   };
+  const walk = (i) => fare.walks.filter((w) => w.leg === i).forEach((w) => row("徒歩", w.names.join(" → "), "foot"));
   fare.legs.forEach((leg, i) => {
-    const before = fare.legs[i - 1];
-    if (before && before.destination !== leg.origin) row("徒歩", `${before.destination} → ${leg.origin}`, "foot");
+    walk(i);
     row(leg.company, `${leg.origin} → ${leg.destination}${leg.stop ? "(降りる)" : ""}`);
   });
+  walk(fare.legs.length);
   if (fare.legs.length === 1 && fare.via.endsWith("経由")) row("", fare.via, "foot");
   return box;
 }
@@ -763,15 +767,14 @@ function detail(fare) {
   $("rulebook").textContent = `計算の根拠(${fare.rulebook})`;
   $("student-note").textContent = `小児は6才以上12才未満です(${fare.child_rule})。${fare.student_note}`;
   $("route-note").textContent = fare.route_note;
-  const stops = [el("li", fare.sections[0].origin, "at")];
+  const walk = (i) => fare.walks.filter((w) => w.section === i).flatMap((w) =>
+    w.names.slice(1).flatMap((name) => [el("li", "徒歩", "ride foot"), el("li", name, "at")]));
+  const stops = [el("li", fare.walks.find((w) => w.section === 0)?.names[0] ?? fare.sections[0].origin, "at"), ...walk(0)];
   fare.sections.forEach((s, i) => {
-    const next = fare.sections[i + 1];
-    const walk = next && next.origin !== s.destination;
-    stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", s.destination, "at"));
-    if (walk) stops.push(el("li", "徒歩", "ride foot"), el("li", next.origin, "at"));
+    stops.push(el("li", `${s.line} ${s.km} km`, "ride"), el("li", s.destination, "at"), ...walk(i + 1));
   });
   $("path").replaceChildren(...stops);
-  map.trace(fare.sections.map((s) => s.stops));
+  map.trace(fare.sections.map((s) => s.stops), fare.walks.map((w) => w.places));
   $("steps").replaceChildren(...fare.steps.map((step) => {
     const div = el("div");
     div.append(el("dt", step.article), el("dd", step.text));

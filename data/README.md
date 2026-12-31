@@ -125,9 +125,33 @@ JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[line
 - `kana`(読み)は元の資料になく、こちらで付けた。駅名の検索だけに使う
 - 距離の単位は km
 
+## つくばエクスプレス・横浜市営地下鉄などの距離
+
+[small.py](../railfare/small.py) が読み込みます。1つの会社に1つのファイルで、列は東武などと同じです。出典は [README の出典](../README.md#つくばエクスプレス横浜市営地下鉄など) にあります。取得日は 2026年12月31日です。
+
+| ファイル | 元の資料 | 行数 |
+| --- | --- | --- |
+| yokohama-subway-distances.csv | 営業キロ程表 | 42 |
+| minatomirai-distances.csv | 旅客営業規則 別表第1号 | 6 |
+| saitama-railway-distances.csv | 旅客営業規則 別表第1号 | 8 |
+| toyo-rapid-distances.csv | 旅客営業規則 別表第1号 | 9 |
+| tama-monorail-distances.csv | 旅客営業規則 別表第2号 | 19 |
+| yurikamome-distances.csv | 旅客営業規則 別表第1 | 16 |
+| rinkai-distances.csv | 普通運賃表のキロ程 | 8 |
+| tokyo-monorail-distances.csv | 旅客営業規則 別表第1号 | 11 |
+| tsukuba-express-distances.csv | **公式の値ではない。** 国土数値情報(鉄道データ)の線路の形から測り、全長が公式の 58.3 km になるように直した、おおよその距離 | 20 |
+
+- 横浜市営地下鉄は、ブルーラインとグリーンラインに分けた。センター北とセンター南は両方の線にある
+- `kana`(読み)は元の資料になく、こちらで付けた。駅名の検索だけに使う
+- 距離の単位は km
+
+## tsukuba-express-fares.csv
+
+つくばエクスプレスの全駅間の、大人の普通運賃(190行)。元の資料は公式の[普通旅客運賃表](https://www.mir.co.jp/service/fare_regular_202603.pdf)(2026年3月14日改定)。取得日は 2026年12月31日。
+
 ## station-positions.csv
 
-扱っている会社の駅の位置(1,333行。会社と駅名の組ごとに1行)。[railmap.py](../railfare/railmap.py) が、画面の路線図を描くために読み込みます。運賃の計算には使いません。
+扱っている会社の駅の位置(1,470行。会社と駅名の組ごとに1行)。[railmap.py](../railfare/railmap.py) が、画面の路線図を描くために読み込みます。運賃の計算には使いません。
 
 - 元の資料: 国土交通省 [国土数値情報(鉄道データ)](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html) 2025年度版(2025年12月31日時点)
 - 取得日: 2026年12月31日
@@ -138,4 +162,4 @@ JR の全 201 路線、4,699 行(1駅1行)の営業キロと換算キロ。[line
 
 ## station-layout.csv
 
-「模式図」の路線図での、駅の置き場所(1,201行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(30秒ほど)。
+「模式図」の路線図での、駅の置き場所(1,305行。東京駅を 0, 0 とする方眼の、右と下のマス目)。[deform.py](../railfare/deform.py) が `station-positions.csv` から作ります。駅や路線を足したときは `python3 -m railfare.deform` で作り直します(40秒ほど)。

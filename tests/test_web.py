@@ -80,9 +80,23 @@ class Web(unittest.TestCase):
         port = self.server.server_address[1]
         with urlopen(f"http://127.0.0.1:{port}/api/fares?{urlencode(query)}") as response:
             fare = json.loads(response.read())["fares"][0]
-        self.assertIn("八王子で降りる", fare["via"])
+        self.assertIn("八王子まで歩く", fare["via"])
+        self.assertEqual(fare["walks"][0]["names"], ["京王八王子", "八王子"])
         stops = [stop for s in fare["sections"] for stop in s["stops"]]
-        self.assertLess(stops.index("八王子"), stops.index("町田"))
+        self.assertLess(stops.index("京王八王子"), stops.index("町田"))
+
+    def test_walks(self):
+        """最初と最後に歩く所と、1つの会社の中で歩いて乗り換える所。"""
+        for pair, leg, section, names in (
+            (("新宿", "八王子"), 1, 1, ["京王八王子", "八王子"]),
+            (("三田", "東京"), 0, 0, ["三田", "田町"]),
+            (("日比谷", "豊洲"), None, 1, ["銀座", "銀座一丁目"]),
+        ):
+            with self.subTest(pair=pair):
+                fare = json.loads(self.get("/api/fares", **{"from": pair[0], "to": pair[1]}))["fares"][0]
+                self.assertEqual(
+                    fare["walks"], [{"leg": leg, "section": section, "names": names, "places": names}]
+                )
 
     def test_legs(self):
         query = {"from": "武蔵小杉", "stop": "川崎", "to": "品川"}

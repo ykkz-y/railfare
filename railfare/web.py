@@ -12,9 +12,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import metro
-from .companies import company_fares, place_note
+from .companies import fares_with_walks, place_note
 from .fare import Fare
-from .railmap import company_lines, place, railmap
+from .railmap import company_lines, place, railmap, walks
 from .transfer import COMPANIES, LABELS, NAMES, PLACES
 from .waypoints import prepare, waypoint_fares
 
@@ -51,15 +51,58 @@ def legs(fare: Fare) -> list[dict]:
                 "origin": part[0].origin,
                 "destination": part[-1].destination,
                 "stop": i in stops,
+                "sections": count,
             }
         )
         first += count
     return found
 
 
+def walks_of(fare: Fare) -> list[dict]:
+    """歩く所。section と leg は、その前に乗り終わった区間の数(leg は、会社が続く間を1つと数える)。
+
+    1つの会社の中で歩いて乗り換える所では、leg は None。places は路線図の上の呼び名。
+    """
+    parts, route = legs(fare), fare.route
+    start, goal = getattr(fare, "ends", ("", ""))
+    visited = iter(getattr(fare, "places", ()))
+    found = []
+
+    def add(leg: int | None, section: int, *stations: str) -> None:
+        names = [name for name, _ in groupby(name for name in stations if name)]
+        if len(names) > 1:
+            found.append({"leg": leg, "section": section, "names": names, "places": labels(names)})
+
+    add(0, 0, start, route[0].origin)
+    done = 0
+    for i, part in enumerate(parts, 1):
+        for k in range(done + 1, done + part["sections"]):
+            add(None, k, route[k - 1].destination, route[k].origin)
+        done += part["sections"]
+        if done < len(route):
+            stop = next(visited, "") if part["stop"] else ""
+            add(i, done, route[done - 1].destination, stop, route[done].origin)
+    add(len(parts), len(route), route[-1].destination, goal)
+    return found
+
+
+def labels(names: list[str]) -> list[str]:
+    """歩く駅の、路線図の上の呼び名。同じ名前の駅が2つあるときは、隣の駅と歩いてつながっている方。"""
+    choices = [[label for label in (name, *PLACES) if PLACES.get(label, (label,))[0] == name] for name in names]
+    drawn = railmap()["stations"]
+    joined = {frozenset(pair) for pair in walks()}
+    found = []
+    for i, options in enumerate(choices):
+        others = choices[i - 1] if i else choices[1]
+        options = [label for label in options if label in drawn]
+        found.append(next((a for a in options for b in others if frozenset((a, b)) in joined), options[0]))
+    return found
+
+
 def as_dict(fare: Fare) -> dict:
     return {
         "legs": legs(fare),
+        "walks": walks_of(fare),
         "company": fare.company,
         "rulebook": fare.rulebook,
         "child_rule": fare.child_rule,
@@ -75,7 +118,7 @@ def as_dict(fare: Fare) -> dict:
                 "line": s.line.name,
                 "origin": s.origin,
                 "destination": s.destination,
-                "km": str(s.distance),
+                "km": ("約 " if getattr(COMPANY[id(s.line)], "measured", False) else "") + str(s.distance),
                 "stops": [place(name, COMPANY[id(s.line)]) for name in s.path],
             }
             for s in fare.route
@@ -89,7 +132,7 @@ def fares_through(origin: str, middle: list[tuple[str, bool]], destination: str)
     if middle or {origin, destination} & set(PLACES):
         names = [origin, *(name for name, _ in middle), destination]
         return waypoint_fares(names, [i for i, (_, stop) in enumerate(middle, 1) if stop])
-    return company_fares(origin, destination)
+    return fares_with_walks(origin, destination)
 
 
 class Handler(BaseHTTPRequestHandler):

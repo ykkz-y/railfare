@@ -181,14 +181,14 @@ class Links(unittest.TestCase):
                 self.assertIn(x, KEYS[a].STATIONS)
                 self.assertIn(y, KEYS[b].STATIONS)
         for (a, b), (_, table) in private_links.DISCOUNTS.items():
-            for a_ends, stop, b_ends, discount in table:
+            for a_ends, stop, b_ends, discount, *_ in table:
                 with self.subTest(a=a, b=b, stop=stop):
                     self.assertLessEqual(a_ends, KEYS[a].STATIONS)
                     self.assertLessEqual(b_ends, KEYS[b].STATIONS)
                     b_stops = {y for x, y in private_links.CONNECTIONS[a, b] if x == stop}
                     self.assertTrue(b_stops)
                     self.assertFalse(stop in a_ends or b_stops & b_ends)
-                    self.assertIn(discount, (10, 20))
+                    self.assertIn(discount, (10, 20, 30))
 
     def test_discounts(self):
         for company, origin, destination, via, discount in (

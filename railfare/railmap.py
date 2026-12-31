@@ -46,6 +46,15 @@ COMPANY_COLORS = {
     "keisei": "#2f58a8",
     "sotetsu": "#e07b2a",
     "tobu": "#4a56a6",
+    "tx": "#23479b",
+    "yokohama": "#2a8fc4",
+    "minatomirai": "#5a4fa2",
+    "saitama": "#2f9e8f",
+    "toyo": "#3aa66a",
+    "tama": "#ef8a3c",
+    "yurikamome": "#3f6fb5",
+    "rinkai": "#1f8ea8",
+    "monorail": "#4c7a3f",
 }
 KEY = {company: key for key, company in KEYS.items()}
 PLACE_NAMES = {(station, company): name for name, (station, owners) in PLACES.items() for company in owners}

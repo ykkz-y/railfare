@@ -7,7 +7,7 @@ from itertools import pairwise
 from railfare import metro, seibu, station_fare, toei
 from railfare.blocks import Blocks
 from railfare.companies import company_fares
-from railfare.transfer import COMPANIES, Jr, rides
+from railfare.transfer import COMPANIES, PLACES, Jr, rides
 from railfare.turnback import plans
 from railfare.waypoints import (
     GATES,
@@ -161,8 +161,8 @@ class Tickets(unittest.TestCase):
     def test_turning_back(self):
         """来た道を戻るときは、きっぷを分ける(同じ駅を2回通れない)。"""
         self.assertEqual(
-            fares("京成上野", "柴又", "押上")[0],
-            (480, 240, "京成電鉄", "柴又で折り返し"),
+            fares("お花茶屋", "柴又", "押上")[0],
+            (370, 190, "京成電鉄", "柴又で折り返し"),
         )
 
     def test_transfer_at_waypoint(self):
@@ -219,8 +219,10 @@ class GettingOff(unittest.TestCase):
     def test_split_at_the_stop(self):
         fares = waypoint_fares(["新宿", "八王子", "渋谷"], [1])
         found = next(fare for fare in fares if not fare.walks)
-        first = waypoint_fares(["新宿", "八王子"])[0]
-        second = waypoint_fares(["八王子", "渋谷"])[0]
+        first, second = (
+            next(fare for fare in waypoint_fares(pair) if not fare.walks)
+            for pair in (["新宿", "八王子"], ["八王子", "渋谷"])
+        )
         self.assertEqual(found.yen, first.yen + second.yen)
         self.assertEqual(found.child_yen, first.child_yen + second.child_yen)
         self.assertEqual(found.tickets, first.tickets + second.tickets)
@@ -248,16 +250,41 @@ class GettingOff(unittest.TestCase):
     def test_walk_after_getting_off(self):
         """降りた駅から、名前の違う近くの駅まで歩いて乗れる。歩かない経路も残す。"""
         found = waypoint_fares(["新宿", "八王子", "渋谷"], [1])
-        self.assertEqual([(f.yen, f.walks) for f in found], [(1020, 1), (1030, 1), (1220, 0)])
-        first = waypoint_fares(["新宿", "八王子"])[0]
+        self.assertEqual([(f.yen, f.walks) for f in found], [(820, 2), (1020, 1), (1220, 0)])
+        first = waypoint_fares(["新宿", "京王八王子"])[0]
         second = waypoint_fares(["京王八王子", "渋谷"])[0]
         self.assertEqual(found[0].yen, first.yen + second.yen)
-        self.assertIn("八王子で降りて京王八王子まで歩く", found[0].via)
+        self.assertIn("京王八王子で降りて八王子まで歩いて往復", found[0].via)
+        self.assertIn("京王八王子 → 八王子 → 京王八王子(運賃はかからない)", [step.text for step in found[0].steps])
+
+    def test_walk_at_the_ends(self):
+        """乗る駅と降りる駅も、近くの駅に代えて歩ける。歩かない経路も残す。"""
+        there = waypoint_fares(["新宿", "八王子"])
+        back = waypoint_fares(["八王子", "新宿"])
+        self.assertEqual((there[0].yen, there[0].walks, there[-1].walks), (410, 1, 0))
+        self.assertEqual(there[0].via, "京王八王子で降りて八王子まで歩く")
+        self.assertEqual(back[0].via, "京王八王子まで歩いて乗る")
+        self.assertEqual(there[0].ends, ("新宿", "八王子"))
+        self.assertEqual([fare.yen for fare in there], [fare.yen for fare in back])
+
+    def test_walk_only_when_cheaper(self):
+        found = {fare.walks: fare.yen for fare in reversed(waypoint_fares(["三田", "東京"]))}
+        self.assertLess(found[1], found[0])
+        for fare in waypoint_fares(["京王八王子", "新宿"]):
+            self.assertEqual(fare.walks, 0)
+
+    def test_same_both_ways(self):
+        """行きと帰りで、いちばん安い額が同じ。"""
+        for names in (["新宿", "八王子", "横浜"], ["三田", "渋谷", "立川北"], ["浅草", "流山おおたかの森", "大宮"]):
+            for stops in ((), (1,)):
+                with self.subTest(names=names, stops=stops):
+                    there, back = waypoint_fares(names, stops)[0], waypoint_fares(names[::-1], stops)[0]
+                    self.assertEqual(there.yen, back.yen)
 
     def test_walk_to_the_next_waypoint(self):
         """歩いた先が次に通る駅なら、もう一度は通らない。"""
-        found = waypoint_fares(["渋谷", "八王子", "京王八王子", "新宿"], [1])[0]
-        self.assertEqual((found.yen, found.walks), (1020, 1))
+        found = {fare.walks: fare.yen for fare in waypoint_fares(["渋谷", "八王子", "京王八王子", "新宿"], [1])}
+        self.assertEqual((found[2], found[1]), (820, 1020))
 
     def test_nearby(self):
         self.assertEqual(nearby(("八王子", None)), (("京王八王子", None),))
@@ -343,7 +370,7 @@ class Order(unittest.TestCase):
     def test_outlook(self):
         """残りの額の見積もりが、実際にかかる額より高くならない。"""
         rng = random.Random(8)
-        stations = sorted(set().union(*(company.STATIONS for company in COMPANIES)) - {"入谷", "小川町", "大和", "霞ケ関"})
+        stations = sorted(set().union(*(company.STATIONS for company in COMPANIES)) - {name for name, _ in PLACES.values()})
         for _ in range(25):
             points = [as_point(name) for name in rng.sample(stations, 4)]
             outlook = Outlook(points)

@@ -1,8 +1,10 @@
-"""小田急・京王・西武・京成・相鉄・東武と、ほかの会社との、乗り継げる駅と乗継割引。
+"""小田急・京王・西武・京成・相鉄・東武と small.py の会社と、ほかの会社との、乗り継げる駅と乗継割引。
 
-会社は記号で書く(jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu, tobu)。
+会社は記号で書く(jr, metro, toei, tokyu, keikyu, odakyu, keio, seibu, keisei, sotetsu, tobu と、
+small.py の tx, yokohama, minatomirai, saitama, toyo, tama, yurikamome, rinkai, monorail)。
 乗り継げる駅は、各社の規則の割引表、東京都地下高速電車連絡運輸規程、旅客連絡運輸規則別表、
-京王・西武・京成の公式路線図、西武・相鉄・東武の公式の駅案内で、乗り換えられると書かれている駅。
+京王・西武・京成の公式路線図、西武・相鉄・東武・京急と
+small.py の会社の公式の駅案内で、乗り換えられると書かれている駅。
 """
 
 
@@ -81,6 +83,45 @@ CONNECTIONS = {
         ("京成関屋", "牛田"),
         ("京成船橋", "船橋"),
     ),
+    # つくばエクスプレスの浅草は、ほかの会社の浅草と離れている。
+    ("jr", "tx"): same("秋葉原 南千住 北千住 南流山"),
+    ("metro", "tx"): same("秋葉原 南千住 北千住"),
+    ("toei", "tx"): (("新御徒町", "新御徒町"), ("岩本町", "秋葉原")),
+    ("tobu", "tx"): same("北千住 流山おおたかの森"),
+    ("jr", "yokohama"): same("新横浜 横浜 桜木町 関内 戸塚 中山"),
+    ("tokyu", "yokohama"): same("あざみ野 新横浜 横浜 日吉"),
+    ("keikyu", "yokohama"): same("横浜 上大岡"),
+    ("odakyu", "yokohama"): same("湘南台"),
+    ("sotetsu", "yokohama"): same("横浜 新横浜 湘南台"),
+    ("jr", "minatomirai"): same("横浜"),
+    ("tokyu", "minatomirai"): same("横浜"),
+    ("keikyu", "minatomirai"): same("横浜"),
+    ("sotetsu", "minatomirai"): same("横浜"),
+    ("yokohama", "minatomirai"): same("横浜"),
+    ("jr", "saitama"): same("東川口"),
+    ("metro", "saitama"): same("赤羽岩淵"),
+    ("jr", "toyo"): same("西船橋"),
+    ("metro", "toyo"): same("西船橋"),
+    ("keisei", "toyo"): (("北習志野", "北習志野"), ("勝田台", "東葉勝田台")),
+    ("jr", "tama"): (("立川", "立川南"), ("立川", "立川北")),
+    ("odakyu", "tama"): (("小田急多摩センター", "多摩センター"),),
+    ("keio", "tama"): (*same("多摩動物公園 高幡不動"), ("京王多摩センター", "多摩センター")),
+    ("seibu", "tama"): same("玉川上水"),
+    ("jr", "yurikamome"): same("新橋"),
+    ("metro", "yurikamome"): same("新橋 豊洲"),
+    ("toei", "yurikamome"): same("新橋 汐留"),
+    ("jr", "rinkai"): same("新木場 大井町 大崎"),
+    ("metro", "rinkai"): same("新木場"),
+    ("tokyu", "rinkai"): same("大井町"),
+    ("yurikamome", "rinkai"): (("有明", "国際展示場"),),
+    ("jr", "monorail"): (("浜松町", "モノレール浜松町"),),
+    ("toei", "monorail"): (("大門", "モノレール浜松町"),),
+    ("keikyu", "monorail"): (
+        *same("天空橋 羽田空港第3ターミナル"),
+        ("羽田空港第1・第2ターミナル", "羽田空港第1ターミナル"),
+        ("羽田空港第1・第2ターミナル", "羽田空港第2ターミナル"),
+    ),
+    ("rinkai", "monorail"): same("天王洲アイル"),
 }
 
 # ---- 割引 ----
@@ -104,9 +145,11 @@ KEISEI_OSHIAGE = stations("京成曳舟 八広")
 SOTETSU_YOKOHAMA = stations("平沼橋 西横浜 天王町")
 TOBU_ASAKUSA = stations("とうきょうスカイツリー 曳舟 東向島 小村井")
 TOBU_IKEBUKURO = stations("北池袋 下板橋 大山 中板橋")
+MINATOMIRAI_YOKOHAMA = stations("新高島 みなとみらい 馬車道")
 
 # (会社1, 会社2) → (条文, 表)。表の行は
-# (会社1の駅, 会社1の側の接続駅, 会社2の駅, 大人の割引額の合計)。小児はどれも合計 10 円。
+# (会社1の駅, 会社1の側の接続駅, 会社2の駅, 大人の割引額の合計)。
+# 小児はどれも合計 10 円。違うときだけ、最後に小児の割引額を書く。
 DISCOUNTS = {
     ("jr", "odakyu"): (
         "小田急 第78条",
@@ -385,5 +428,34 @@ DISCOUNTS = {
                 20,
             ),
         ),
+    ),
+    # みなとみらい線は「みなとみらい線の分」の 10 円だけを書いているが、京急と相鉄の規則に、両社とも
+    # 10 円引きとある。東急も同じ形(割引額は別に定める)なので、合計 20 円とする。
+    ("tokyu", "minatomirai"): (
+        "横浜高速 第94条の2",
+        ((stations("白楽 東白楽 反町"), "横浜", MINATOMIRAI_YOKOHAMA, 20),),
+    ),
+    ("keikyu", "minatomirai"): (
+        "京急 第94条の2",
+        (
+            (
+                stations("子安 神奈川新町 京急東神奈川 神奈川 戸部 日ノ出町"),
+                "横浜",
+                MINATOMIRAI_YOKOHAMA,
+                20,
+            ),
+        ),
+    ),
+    ("sotetsu", "minatomirai"): (
+        "相鉄 第94条の2",
+        ((SOTETSU_YOKOHAMA, "横浜", MINATOMIRAI_YOKOHAMA, 20),),
+    ),
+    ("metro", "saitama"): (
+        "営業のご案内 13",
+        ((stations("志茂 王子神谷"), "赤羽岩淵", stations("川口元郷"), 30, 20),),
+    ),
+    ("metro", "toyo"): (
+        "営業のご案内 13",
+        ((stations("行徳 妙典 原木中山"), "西船橋", stations("東海神"), 20),),
     ),
 }
